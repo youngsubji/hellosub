@@ -1278,7 +1278,8 @@
         const COMPLETE_COLOR = '#626262';
         const DAY_W = 46;
         const searchInput = document.getElementById('search');
-        const collapsedProjects = new Set();
+        const COLLAPSE_KEY_PREFIX = KEY + '-collapsed-';
+        const unsavedCollapseStates = new Map();
         const collapsedSearchProjects = new Set();
         const MAX_ATTACHMENTS = 3;
         const MAX_IMAGE_CHARS = 36000;
@@ -2025,9 +2026,28 @@ function formatHeaderRow(sheet, numCols, bgColor) {
             }).join('') : '<tr><td colspan="6" class="empty">표시할 프로젝트 또는 업무가 없습니다.</td></tr>';
         }
 
+        function isProjectCollapsed(id) {
+            if (unsavedCollapseStates.has(id)) return unsavedCollapseStates.get(id);
+            try {
+                return localStorage.getItem(COLLAPSE_KEY_PREFIX + id) === '1';
+            } catch {
+                return false;
+            }
+        }
+
+        function setProjectCollapsed(id, collapsed) {
+            try {
+                if (collapsed) localStorage.setItem(COLLAPSE_KEY_PREFIX + id, '1');
+                else localStorage.removeItem(COLLAPSE_KEY_PREFIX + id);
+                unsavedCollapseStates.delete(id);
+            } catch {
+                // 저장 공간이 제한된 브라우저에서도 현재 화면의 선택은 유지합니다.
+                unsavedCollapseStates.set(id, collapsed);
+            }
+        }
+
         function render() {
             const q = searchInput.value.trim().toLowerCase();
-            const collapsed = q ? collapsedSearchProjects : collapsedProjects;
             const n = Number(document.getElementById('range').value);
             const today = iso(new Date());
 
@@ -2052,7 +2072,8 @@ function formatHeaderRow(sheet, numCols, bgColor) {
                 const projectColor = /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : palette[0];
                 const tasks = data.tasks.filter(t => t.projectId === p.id &&
                     (!q || [p.name, p.owner, t.name, t.owner].some(x => String(x).toLowerCase().includes(q))));
-                const expanded = !collapsed.has(String(p.id));
+                const id = String(p.id);
+                const expanded = !(q ? collapsedSearchProjects.has(id) : isProjectCollapsed(id));
                 rows.push({
                     type: 'project', item: p, range: projectDates(p), projectColor,
                     complete: p.status === '완료', hasTasks: tasks.length > 0, expanded
@@ -2570,8 +2591,12 @@ function formatHeaderRow(sheet, numCols, bgColor) {
             const toggle = event.target.closest('[data-toggle-project]');
             if (toggle) {
                 const id = toggle.dataset.toggleProject;
-                const collapsed = searchInput.value.trim() ? collapsedSearchProjects : collapsedProjects;
-                if (!collapsed.delete(id)) collapsed.add(id);
+                const collapse = toggle.getAttribute('aria-expanded') === 'true';
+                setProjectCollapsed(id, collapse);
+                if (searchInput.value.trim()) {
+                    if (collapse) collapsedSearchProjects.add(id);
+                    else collapsedSearchProjects.delete(id);
+                }
                 render();
                 gantt.querySelector(`[data-toggle-project="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
                 return;
