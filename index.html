@@ -875,13 +875,42 @@
         .overview-title { font-size:20px; margin:26px 0 12px; }
         .board h2 { font-size:20px; margin:0; }
         #period { display:block; margin-top:5px; font-size:12px; }
-        .chart-tools, .data-tools { padding:12px 18px; margin:0; }
-        .chart-tools { border-bottom:1px solid #e4e4e4; }
+        .chart-tools { padding:12px 18px; margin:0; border-bottom:1px solid #e4e4e4; }
         #range { width:auto; }
         .chart-tools .search, .summary .search { width:min(100%,320px); max-width:100%; font-size:13px; }
         .chart-tools .search { margin-left:auto; }
         .chart-note { margin:0; padding:10px 18px; border-top:1px solid #e4e4e4; font-size:12px; }
         .chart-note::before { content:""; display:inline-block; height:11px; width:4px; margin-right:5px; vertical-align:-1px; border-radius:2px; background:#ff8318; }
+        #dataTitle { margin:0 0 12px; font-size:20px; }
+        .utility-grid {
+            display:grid;
+            grid-template-columns:repeat(2,minmax(0,1fr));
+            gap:14px;
+        }
+        .utility-card {
+            display:flex;
+            flex-direction:column;
+            padding:20px;
+            border:1px solid #dfdfdf;
+            border-radius:12px;
+            background:#fafafa;
+        }
+        .utility-card h3 { margin:0; font-size:16px; }
+        .utility-card p { margin:6px 0 16px; color:#454545; font-size:14px; line-height:1.5; }
+        .utility-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:auto; }
+        .utility-actions button { min-height:44px; padding-inline:16px; border-color:#d5d5d5; }
+        html[data-view-mode="mobile"] .utility-grid { grid-template-columns:minmax(0,1fr); }
+        @media (max-width:650px) {
+            .utility-grid { grid-template-columns:minmax(0,1fr); }
+        }
+        @media (min-width:1024px) {
+            html[data-view-mode="pc"] .utility-grid { gap:20px; }
+            html[data-view-mode="pc"] .utility-card { padding:clamp(24px,2vw,34px); }
+            html[data-view-mode="pc"] .utility-card h3 { font-size:19px; }
+            html[data-view-mode="pc"] .utility-card p { margin-bottom:24px; font-size:15px; }
+            html[data-view-mode="pc"] .utility-actions { gap:12px; }
+            html[data-view-mode="pc"] .utility-actions button { flex:1; min-height:48px; font-size:15px; }
+        }
         .analyzer-frame { width:100%; height:calc(100dvh - 100px); min-height:400px; display:block; border:0; }
         @media(max-width:800px) {
             .hero { min-height:0; }
@@ -970,18 +999,25 @@
         </section>
 
         <section data-views="data" hidden aria-labelledby="dataTitle">
-            <div class="board">
-                <div class="boardtop"><h2 id="dataTitle">데이터 관리</h2></div>
-                <div class="toolbar data-tools">
-                    <button type="button" onclick="openDriveModal()">구글 드라이브 설정</button>
-                    <button type="button" id="syncNowBtn" onclick="manualSync()">지금 동기화</button>
-                    <button type="button" onclick="exportData()">JSON 백업</button>
-                    <button type="button" onclick="document.getElementById('importFile').click()">백업 복원</button>
+            <h2 id="dataTitle">데이터 관리</h2>
+            <div class="utility-grid">
+                <section class="utility-card" aria-labelledby="driveCardTitle">
+                    <h3 id="driveCardTitle">Google 드라이브</h3>
+                    <p>연결을 설정하거나 변경 사항을 즉시 동기화합니다.</p>
+                    <div class="utility-actions">
+                        <button type="button" onclick="openDriveModal()">연동 설정</button>
+                        <button type="button" id="syncNowBtn" onclick="manualSync()">지금 동기화</button>
+                    </div>
+                </section>
+                <section class="utility-card" aria-labelledby="backupCardTitle">
+                    <h3 id="backupCardTitle">백업 및 복원</h3>
+                    <p>업무 데이터를 JSON으로 내려받거나 이전 백업을 불러옵니다.</p>
+                    <div class="utility-actions">
+                        <button type="button" onclick="exportData()">JSON 백업</button>
+                        <button type="button" onclick="document.getElementById('importFile').click()">백업 복원</button>
+                    </div>
                     <input type="file" id="importFile" accept="application/json" hidden onchange="importData(event)">
-                </div>
-            </div>
-            <div class="foot">
-                💡 <strong>안내</strong> 프로젝트와 하위 업무는 브라우저에 저장됩니다. 자동 동기화 설정 시 Google Sheets를 5분마다 확인하며, 편집 중에는 확인을 미룹니다. HTML을 새 경로에서 열 경우 이전 버전에서 내려받은 JSON 백업으로 브라우저 데이터를 옮길 수 있습니다.
+                </section>
             </div>
         </section>
         <section data-views="analyzer" hidden aria-label="분석기">
@@ -1170,6 +1206,9 @@
                     style="display:flex;justify-content:flex-end;gap:8px;margin-top:24px;border-top:1px solid #eef2f6;padding-top:16px;">
                     <button type="button" onclick="closeDriveModal()">닫기</button>
                 </div>
+            </div>
+            <div class="foot">
+                💡 <strong>안내</strong> 프로젝트와 하위 업무는 브라우저에 저장됩니다. 자동 동기화 설정 시 Google Sheets를 5분마다 확인하며, 편집 중에는 확인을 미룹니다. HTML을 새 경로에서 열 경우 이전 버전에서 내려받은 JSON 백업으로 브라우저 데이터를 옮길 수 있습니다.
             </div>
         </div>
     </div>
