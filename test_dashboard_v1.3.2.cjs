@@ -5,7 +5,7 @@ const { pathToFileURL } = require('node:url');
 const vm = require('node:vm');
 const { chromium } = require('playwright');
 
-const html = pathToFileURL(path.join(__dirname, '업무 일정 대시보드 v1.3.2.html')).href;
+const html = pathToFileURL(path.join(__dirname, 'index.html')).href;
 const fixedDate = new Date('2026-11-20T12:00:00+09:00');
 const project = (id, name, owner, start, end, status, color, memo = '') =>
   ({ id, name, owner, start, end, status, color, memo });
@@ -145,6 +145,12 @@ async function imageFixture(page, name, variant, type = 'image/png') {
   const posts = [];
   const contextOptions = { viewport: { width: 1500, height: 1050 }, timezoneId: 'Asia/Seoul', acceptDownloads: true };
 
+  async function openView(page, name) {
+    const link = page.getByRole('navigation').getByRole('link', { name, exact: true });
+    await link.click();
+    await link.and(page.locator('[aria-current="page"]')).waitFor();
+  }
+
   async function newPage() {
     const context = await browser.newContext(contextOptions);
     await context.route('https://**/*', async route => {
@@ -176,7 +182,7 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     await idle(page);
     if (await page.evaluate(() => !gdConfig.gasUrl)) {
       assert.match(await page.locator('#cloudStatusText').innerText(), /미연동/);
-      await page.getByRole('button', { name: '구글 드라이브 설정', exact: true }).click();
+      await page.locator('#cloudBadge').click();
       await page.locator('#gasUrlInput').fill('https://script.google.com/macros/s/dashboard-test/exec');
       await page.getByRole('button', { name: '연결 테스트 & 동기화', exact: true }).click();
       await page.locator('#driveModal').waitFor({ state: 'hidden' });
@@ -208,17 +214,35 @@ async function imageFixture(page, name, variant, type = 'image/png') {
 
   try {
     const page = await newPage();
+    assert.ok(await page.locator('.hero').isVisible());
+    assert.ok(await page.locator('#gantt').isVisible());
+    assert.ok(await page.locator('.summary').isHidden());
+    assert.ok(await page.locator('#syncNowBtn').isHidden());
+    assert.equal(await page.locator('#analyzerFrame').getAttribute('src'), null);
+    await openView(page, '간트차트');
+    assert.ok(await page.locator('.hero').isHidden());
+    assert.ok(await page.locator('#gantt').isVisible());
+    await openView(page, '진행 요약');
+    assert.ok(await page.locator('#gantt').isHidden());
+    assert.ok(await page.locator('.summary').isVisible());
+    await page.locator('#summarySearch').fill('QA 체크리스트');
+    assert.equal(await page.locator('#summaryBody tr').count(), 2);
+    await page.goBack();
+    assert.equal(await page.locator('#search').inputValue(), 'QA 체크리스트');
+    await page.locator('#search').fill('');
+    await openView(page, '업무 대시보드');
+    checks.push('대시보드 첫 화면, 독립 메뉴, 뒤로 가기 및 탭 간 검색 유지');
     assert.equal(await page.locator('#summaryBody tr').count(), 7);
     assert.deepEqual(await page.locator('.summary th').allTextContents(), ['프로젝트', '내용', '담당자', '시작일', '완료일', 'Status']);
     for (const id of ['pilot', 'checklist', 'qa']) {
       assert.equal(await background(bar(page, id)), 'rgb(98, 98, 98)');
-      assert.equal(await background(page.locator('.sticky').filter({ has: page.locator('button[data-edit-id="' + id + '"]') })), 'rgb(240, 240, 240)');
+      assert.equal(await background(page.locator('.sticky').filter({ has: page.locator('button[data-edit-id="' + id + '"]') })), 'rgb(250, 250, 250)');
     }
-    assert.equal(await background(row(page, 'QA 체크리스트 작성')), 'rgb(240, 240, 240)');
+    assert.equal(await background(row(page, 'QA 체크리스트 작성')), 'rgb(250, 250, 250)');
     assert.equal(await background(bar(page, 'review')), 'rgb(71, 119, 237)');
     assert.equal(await background(bar(page, 'flow')), 'rgb(24, 165, 140)');
     assert.equal(await background(bar(page, 'handoff')), 'rgb(164, 107, 213)');
-    assert.equal(await background(page.locator('.barcell.today.is-complete').first()), 'rgb(255, 247, 237)');
+    assert.equal(await page.locator('.barcell.today.is-complete').first().evaluate(el => getComputedStyle(el).borderLeftColor), 'rgb(249, 115, 22)');
     checks.push('완료 프로젝트·하위 업무 회색, 미완료 색상과 오늘 표시 유지');
 
     await page.locator('#search').fill('QA 체크리스트');
@@ -228,7 +252,7 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     assert.match(await page.locator('#summaryBody').innerText(), /표시할/);
     await page.locator('#search').fill('');
     const initialPeriod = await page.locator('#period').innerText();
-    await page.getByRole('button', { name: '다음 ▶', exact: true }).click();
+    await page.getByRole('button', { name: '다음 →', exact: true }).click();
     assert.notEqual(await page.locator('#period').innerText(), initialPeriod);
     await page.getByRole('button', { name: '오늘', exact: true }).click();
     assert.equal(await page.locator('#period').innerText(), initialPeriod);
@@ -304,8 +328,10 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     const source = await page.evaluate(() => GAS_TEMPLATE_CODE);
     gas = mockAppsScript(source, remote);
     assert.equal(gas.get().data.projects.at(-1).images.length, 0);
+    await openView(page, '데이터 관리');
     await page.locator('#syncNowBtn').click();
     await idle(page);
+    await openView(page, '간트차트');
     assert.equal(gas.get().data.projects.at(-1).images.length, 2);
     assert.equal(gas.get().data.tasks.at(-1).images.length, 1);
     assert.equal((await stored(page)).projects.at(-1).imagesPending, undefined);
@@ -333,8 +359,10 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     assert.equal(gas.get().data.tasks.at(-1).images.length, 1);
     assert.equal((await stored(page)).pendingCloudSave, true);
     failPost = false;
+    await openView(page, '데이터 관리');
     await page.locator('#syncNowBtn').click();
     await idle(page);
+    await openView(page, '간트차트');
     assert.equal(gas.get().data.tasks.at(-1).images.length, 0);
     assert.deepEqual(posts.at(-1).tasks.at(-1).images, []);
     await edit(page, taskId);
@@ -375,6 +403,7 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     assert.equal(posts.length, postCount);
     checks.push('전체 첨부 용량 및 브라우저 저장 실패 시 기존 데이터·폼 유지');
 
+    await openView(page, '데이터 관리');
     const backupPromise = page.waitForEvent('download');
     await page.getByRole('button', { name: 'JSON 백업', exact: true }).click();
     const exported = JSON.parse(readFileSync(await (await backupPromise).path(), 'utf8'));
@@ -387,6 +416,7 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     await backupInput(page, exported);
     await page.waitForFunction(() => data.projects.length === 4 && !isSyncing);
     assert.equal(gas.get().data.projects.at(-1).images.length, 2);
+    await openView(page, '간트차트');
     const pdfPromise = page.waitForEvent('download');
     await page.locator('#downloadPdfBtn').click();
     assert.equal(readFileSync(await (await pdfPromise).path()).subarray(0, 4).toString(), '%PDF');
@@ -403,7 +433,7 @@ async function imageFixture(page, name, variant, type = 'image/png') {
         value: { writeText: async () => { throw Error('클립보드 테스트'); } },
       });
     });
-    await page.getByRole('button', { name: '구글 드라이브 설정', exact: true }).click();
+    await page.locator('#cloudBadge').click();
     await page.getByRole('button', { name: /배포용 스크립트 코드 복사/ }).click();
     await page.locator('#gasCodeText').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#gasCodeText').inputValue(), source);
@@ -413,6 +443,7 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     await backupInput(page, legacy);
     await page.waitForFunction(() => data.projects.length === 3 && !isSyncing);
     await page.locator('#toast').evaluate(el => { el.hidden = true; });
+    await openView(page, '업무 대시보드');
     await page.screenshot({ path: path.join(__dirname, '대시보드_v1.3.2_미리보기.png'), fullPage: true });
     await page.setViewportSize({ width: 1500, height: 1270 });
     await edit(page, 'pilot');
@@ -420,13 +451,16 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     await page.locator('#modal .dialog').screenshot({ path: path.join(__dirname, '이미지첨부_v1.3.2_미리보기.png') });
     await page.keyboard.press('Escape');
     await page.setViewportSize({ width: 390, height: 844 });
-    assert.ok(await page.locator('.summary-scroll').evaluate(el => el.scrollWidth > el.clientWidth));
+    await openView(page, '진행 요약');
+    assert.ok(await page.locator('.summary-scroll').isVisible());
+    assert.ok(await page.locator('.summary-scroll').evaluate(el => el.scrollWidth <= el.clientWidth));
+    await openView(page, '간트차트');
     await edit(page, 'pilot');
     await attach(page, [first, second]);
     assert.ok(await page.locator('#imageFiles').evaluate(el => el.getBoundingClientRect().right <= innerWidth));
     assert.ok(await page.locator('#attachmentList').evaluate(el => el.scrollWidth <= el.clientWidth));
     await page.keyboard.press('Escape');
-    checks.push('모바일 폼 첨부 및 진행 요약 가로 스크롤');
+    checks.push('모바일 폼 첨부 및 진행 요약 카드');
 
     abortRequests = true;
     await page.reload();
@@ -443,7 +477,7 @@ async function imageFixture(page, name, variant, type = 'image/png') {
         }),
       });
     });
-    await page.getByRole('button', { name: '구글 드라이브 설정', exact: true }).click();
+    await page.locator('#cloudBadge').click();
     await page.locator('#tabFileBtn').click();
     await page.getByRole('button', { name: /구글 드라이브 폴더의 파일 선택/ }).click();
     await page.locator('#driveModal').waitFor({ state: 'hidden' });
