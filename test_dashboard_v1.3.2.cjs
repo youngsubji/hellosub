@@ -205,6 +205,23 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     await page.locator('#imageFiles').setInputFiles(files);
     await page.waitForFunction(() => !attachmentDraft?.processing);
   };
+  const dropAttachments = async (page, files) => {
+    const transfer = await page.evaluateHandle(items => {
+      const data = new DataTransfer();
+      for (const item of items) {
+        const bytes = Uint8Array.from(atob(item.base64), c => c.charCodeAt(0));
+        data.items.add(new File([bytes], item.name, { type: item.mimeType }));
+      }
+      return data;
+    }, files.map(({ name, mimeType, buffer }) => ({ name, mimeType, base64: buffer.toString('base64') })));
+    const target = page.locator('#attachmentDropZone');
+    await target.dispatchEvent('dragover', { dataTransfer: transfer });
+    assert.ok(await target.evaluate(el => el.classList.contains('is-dragover')));
+    await target.dispatchEvent('drop', { dataTransfer: transfer });
+    await transfer.dispose();
+    await page.waitForFunction(() => !attachmentDraft?.processing);
+    assert.equal(await target.evaluate(el => el.classList.contains('is-dragover')), false);
+  };
   const save = async page => {
     await page.locator('#submitBtn').click();
     await idle(page);
@@ -299,6 +316,22 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     const second = await imageFixture(page, '검증 체크리스트.jpg', 2, 'image/jpeg');
     const third = await imageFixture(page, '운영 기록.webp', 1, 'image/webp');
     await page.locator('#addProjectBtn').click();
+    const memo = page.locator('#memo');
+    const memoAppearance = locator => locator.evaluate(el => [el.style.fontSize, getComputedStyle(el).fontWeight, getComputedStyle(el).color]);
+    assert.deepEqual(await memoAppearance(memo), ['10pt', '400', 'rgb(0, 0, 0)']);
+    const styledMemo = '검증 일정 <A>\n  첫째 줄\n둘째 줄';
+    const styledMemoSettings = { size: 14, bold: true, color: 'red' };
+    await memo.fill(styledMemo);
+    await page.locator('#memoSize').fill('14');
+    await page.locator('#memoColor').selectOption('blue');
+    assert.deepEqual(await memoAppearance(memo), ['14pt', '400', 'rgb(29, 78, 216)']);
+    await memo.press('Control+b');
+    assert.equal(await page.locator('#memoBold').getAttribute('aria-pressed'), 'true');
+    await page.locator('#memoBold').click();
+    assert.equal(await page.locator('#memoBold').getAttribute('aria-pressed'), 'false');
+    await memo.press('Control+b');
+    await page.locator('#memoColor').selectOption('red');
+    assert.deepEqual(await memoAppearance(memo), ['14pt', '700', 'rgb(196, 32, 32)']);
     await page.locator('#submitBtn').click();
     assert.ok(await page.locator('#modal').evaluate(el => el.classList.contains('show')));
     await page.locator('#name').fill('이미지 등록 프로젝트');
@@ -311,7 +344,7 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     assert.match(await page.locator('#attachmentMessage').innerText(), /JPG, PNG 또는 WebP/);
     await attach(page, [{ ...first, buffer: Buffer.concat([first.buffer, Buffer.alloc(10 * 1024 * 1024)]) }]);
     assert.match(await page.locator('#attachmentMessage').innerText(), /10MB/);
-    await attach(page, [first, second, third, first]);
+    await dropAttachments(page, [first, second, third, first]);
     assert.equal(await thumbs(page).count(), 3);
     assert.match(await page.locator('#attachmentMessage').innerText(), /최대 3장/);
     assert.ok(await thumbs(page).locator('img').evaluateAll(images => images.every(img => img.complete && img.naturalWidth > 0 && img.naturalWidth <= 720 && img.src.length <= 36000)));
@@ -329,13 +362,32 @@ async function imageFixture(page, name, variant, type = 'image/png') {
       const style = getComputedStyle(el);
       return [el.getBoundingClientRect().height, style.outlineStyle, style.outlineOffset];
     }), [24, 'solid', '-2px']);
+    await bar(page, newId).hover();
+    const tooltip = page.getByRole('tooltip');
+    await tooltip.waitFor({ state: 'visible' });
+    assert.equal(await tooltip.locator('dl dd').count(), 4);
+    const tooltipMemo = tooltip.locator('.gantt-tooltip-memo > div');
+    assert.equal(await tooltipMemo.textContent(), styledMemo);
+    assert.deepEqual(await memoAppearance(tooltipMemo), ['14pt', '700', 'rgb(196, 32, 32)']);
+    assert.equal(await tooltipMemo.evaluate(el => getComputedStyle(el).whiteSpace), 'pre-wrap');
+    assert.equal(await tooltip.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return getComputedStyle(el).textAlign === 'left' && box.left >= 0 && box.right <= innerWidth &&
+        box.top >= 0 && box.bottom <= innerHeight;
+    }), true);
+    await page.keyboard.press('Escape');
+    await tooltip.waitFor({ state: 'hidden' });
     assert.equal(remote.projects.at(-1).images, undefined);
+    assert.equal(remote.projects.at(-1).memoStyle, undefined);
+    assert.deepEqual((await stored(page)).projects.at(-1).memoStyle, styledMemoSettings);
     assert.equal((await stored(page)).projects.at(-1).images.length, 2);
-    assert.match(await page.locator('#cloudStatusText').innerText(), /첨부는 브라우저/);
-    checks.push('프로젝트 등록, 3개 이미지 형식, 미리보기, 개별 삭제 및 파일·개수 제한');
+    assert.match(await page.locator('#cloudStatusText').innerText(), /브라우저에 저장됨 \(첨부, 메모 서식\)/);
+    checks.push('메모 기본 서식·크기·색상·Ctrl+B, 간트 툴팁 정렬과 줄바꿈');
+    checks.push('파일 선택과 드래그, 3개 이미지 형식, 미리보기, 개별 삭제 및 파일·개수 제한');
 
     await bar(page, newId).click();
     assert.equal(await thumbs(page).count(), 2);
+    assert.deepEqual(await memoAppearance(memo), ['14pt', '700', 'rgb(196, 32, 32)']);
     await page.locator('#attachmentList [data-remove="0"]').click();
     await page.keyboard.press('Escape');
     await edit(page, newId);
@@ -374,9 +426,14 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     await idle(page);
     await openView(page, '간트차트');
     assert.equal(gas.get().data.projects.at(-1).images.length, 2);
+    assert.deepEqual(gas.get().data.projects.at(-1).memoStyle, styledMemoSettings);
+    assert.equal((await stored(page)).projects.at(-1).memoStylePending, undefined);
     assert.equal(gas.get().data.tasks.at(-1).images.length, 1);
     assert.equal((await stored(page)).projects.at(-1).imagesPending, undefined);
     const otherPage = await newPage();
+    await edit(otherPage, newId);
+    assert.deepEqual(await memoAppearance(otherPage.locator('#memo')), ['14pt', '700', 'rgb(196, 32, 32)']);
+    await otherPage.keyboard.press('Escape');
     await edit(otherPage, taskId);
     assert.equal(await thumbs(otherPage).count(), 1);
     await otherPage.context().close();
@@ -389,6 +446,7 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     oldWriter.projects[0].name = '시트에서 갱신된 프로젝트';
     oldWriter.tasks.find(item => item.id === 'flow').memo = '시트에서 일정 확인';
     assert.equal(gas.post(oldWriter).status, 'success');
+    assert.deepEqual(gas.get().data.projects.at(-1).memoStyle, styledMemoSettings);
     assert.equal(gas.get().data.projects.at(-1).images.length, 2);
     const releaseToggle = page.locator('[data-toggle-project="release"]');
     await releaseToggle.click();
@@ -456,6 +514,8 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     const backupPromise = page.waitForEvent('download');
     await page.getByRole('button', { name: 'JSON 백업', exact: true }).click();
     const exported = JSON.parse(readFileSync(await (await backupPromise).path(), 'utf8'));
+    assert.deepEqual(exported.projects.at(-1).memoStyle, styledMemoSettings);
+    assert.equal(exported.projects.at(-1).memoStylePending, undefined);
     assert.equal(exported.version, '1.3.2');
     assert.equal(exported.projects.at(-1).images.length, 2);
     assert.equal(exported.projects.at(-1).imagesPending, undefined);
