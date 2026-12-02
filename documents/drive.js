@@ -63,6 +63,11 @@ export function openDrive(accessToken) {
     }
 
     return {
+        async accountEmail() {
+            const response = await request(endpoint(API, '/about', { fields: 'user(emailAddress)' }));
+            return (await response.json()).user?.emailAddress;
+        },
+
         async list() {
             const folderResponse = await request(endpoint(API, '/files/' + FOLDER_ID, {
                 supportsAllDrives: true,

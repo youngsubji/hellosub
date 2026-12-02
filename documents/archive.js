@@ -1,7 +1,7 @@
 import { canDownload, driveLink, DRIVE_SCOPE, FOLDER_MIME, openDrive } from './drive.js';
+import { connectToDashboard } from './dashboard-session.js';
 
 const settingsKey = 'hellosub.documents.oauthClientId';
-const sessionKey = 'hellosub.documents.driveSession';
 const expiredMessage = 'Google Drive 세션이 만료되었습니다. 다시 연결하세요.';
 const categories = ['매뉴얼', '서식', '규정', '기타'];
 const pageSize = 6;
@@ -22,6 +22,7 @@ const ui = Object.fromEntries([
 let clientId = defaults;
 try {
     clientId = localStorage.getItem(settingsKey) || defaults;
+    localStorage.removeItem('hellosub.documents.driveSession');
 } catch { /* The ID can still be set for this tab. */ }
 
 let drive;
@@ -34,7 +35,9 @@ let busy = false;
 let detailFile;
 let sessionTimer;
 let sdkPromise;
+let dashboardSession;
 const selected = new Set();
+const dashboard = connectToDashboard(onDashboardUpdate);
 
 function message(element, text, isError = false) {
     element.textContent = text;
@@ -184,17 +187,9 @@ function updateControls() {
     for (const button of ui.files.querySelectorAll('[data-download]')) button.disabled = busy;
 }
 
-function readSession() {
-    try {
-        const raw = localStorage.getItem(sessionKey);
-        if (!raw) return;
-        const session = JSON.parse(raw);
-        if (session?.clientId === clientId && typeof session.accessToken === 'string' &&
-            session.accessToken && Number.isFinite(session.expiresAt) && session.expiresAt > Date.now()) {
-            return session;
-        }
-        localStorage.removeItem(sessionKey);
-    } catch { /* Browser storage can be unavailable. */ }
+function canRestore(session) {
+    return session?.clientId === clientId && typeof session.accessToken === 'string' &&
+        session.accessToken && Number.isFinite(session.expiresAt) && session.expiresAt > Date.now();
 }
 
 function startConnection(session) {
@@ -206,18 +201,18 @@ function startConnection(session) {
 }
 
 function expireConnection() {
-    resetConnection(true);
+    dashboard?.clear(activeSession?.accessToken, true);
+    resetConnection();
     message(ui.status, expiredMessage, true);
 }
 
-function resetConnection(forgetSession = false) {
-    if (forgetSession && activeSession) {
-        try {
-            if (localStorage.getItem(sessionKey) === JSON.stringify(activeSession)) {
-                localStorage.removeItem(sessionKey);
-            }
-        } catch { /* The tab can still clear its in-memory connection. */ }
-    }
+function forgetConnection() {
+    dashboard?.clear(dashboardSession?.accessToken ?? activeSession?.accessToken, false);
+    dashboardSession = undefined;
+    resetConnection();
+}
+
+function resetConnection() {
     clearTimeout(sessionTimer);
     activeSession = undefined;
     drive = undefined;
@@ -226,6 +221,42 @@ function resetConnection(forgetSession = false) {
     page = 1;
     selected.clear();
     render();
+}
+
+function acceptDashboardSession(session) {
+    dashboardSession = session?.clientId === clientId ? session : undefined;
+    if (activeSession && activeSession.accessToken !== dashboardSession?.accessToken) {
+        resetConnection();
+        message(ui.status, '다른 탭에서 Google Drive 연결이 변경되었습니다.');
+    }
+    if (!drive && !busy && canRestore(dashboardSession)) {
+        startConnection(dashboardSession);
+        refreshFiles();
+    }
+}
+
+async function restoreFromDashboard() {
+    if (busy) return;
+    busy = true;
+    updateControls();
+    const session = await dashboard.read();
+    busy = false;
+    acceptDashboardSession(session);
+    updateControls();
+}
+
+function onDashboardUpdate({ type, session }) {
+    if (type === 'away') {
+        dashboardSession = undefined;
+        if (drive) {
+            resetConnection();
+            message(ui.status, '대시보드 탭의 Google Drive 연결이 종료되었습니다.');
+        }
+    } else if (type === 'ready') {
+        if (!drive) restoreFromDashboard();
+    } else {
+        acceptDashboardSession(session);
+    }
 }
 
 function reportError(error, target = ui.status) {
@@ -290,7 +321,7 @@ function showSettings() {
 
 async function connect() {
     if (drive) {
-        resetConnection(true);
+        forgetConnection();
         message(ui.status, 'Google Drive 연결을 종료했습니다.');
         return;
     }
@@ -299,6 +330,7 @@ async function connect() {
         return;
     }
     const requestedClientId = clientId;
+    const loginHint = dashboardSession?.loginHint;
     busy = true;
     updateControls();
     try {
@@ -313,12 +345,13 @@ async function connect() {
                 error_callback: error => reject(new Error(error.type === 'popup_closed'
                     ? 'Google 로그인 창이 닫혔습니다.'
                     : 'Google 로그인 창을 열지 못했습니다. 팝업 허용 설정을 확인하세요.')),
-            }).requestAccessToken({ prompt: 'select_account' });
+            }).requestAccessToken(loginHint ? { login_hint: loginHint, prompt: '' } : { prompt: 'select_account' });
         });
         if (clientId !== requestedClientId) {
             throw new Error('Google Drive 연결 설정이 변경되었습니다. 다시 연결하세요.');
         }
         if (!response.access_token || !oauth.hasGrantedAllScopes(response, DRIVE_SCOPE)) {
+            if (loginHint) forgetConnection();
             throw new Error('Google Drive 권한이 승인되지 않았습니다. 계정 연결과 OAuth 설정을 확인하세요.');
         }
         const lifetime = Number(response.expires_in) * 1000;
@@ -328,11 +361,12 @@ async function connect() {
             expiresAt: Number.isFinite(lifetime) && lifetime > 0 ? Date.now() + lifetime : 0,
         };
         startConnection(session);
+        const email = dashboard ? await drive.accountEmail().catch(() => undefined) : undefined;
+        if (activeSession !== session) return;
         await loadFiles();
         if (activeSession === session && session.expiresAt > Date.now()) {
-            try {
-                localStorage.setItem(sessionKey, JSON.stringify(session));
-            } catch { /* The session still works in this tab. */ }
+            session.loginHint = email || loginHint;
+            dashboard?.save(session);
         }
     } catch (error) {
         resetConnection();
@@ -455,7 +489,7 @@ ui.settings.addEventListener('click', showSettings);
 ui['settings-form'].addEventListener('submit', event => {
     event.preventDefault();
     const value = ui['client-id'].value.trim();
-    if (value !== clientId) resetConnection(true);
+    if (value !== clientId) forgetConnection();
     clientId = value;
     ui['settings-dialog'].close();
     try {
@@ -490,26 +524,16 @@ ui['clear-selection'].addEventListener('click', () => { selected.clear(); render
 ui['download-selection'].addEventListener('click', () => downloadFiles(files.filter(file => selected.has(file.id))));
 window.addEventListener('storage', event => {
     if (event.storageArea !== localStorage) return;
-    if (event.key === null || event.key === settingsKey) {
-        clientId = event.newValue || defaults;
-    } else if (event.key !== sessionKey) {
-        return;
-    }
-    if (activeSession && (
-        activeSession.clientId !== clientId ||
-        localStorage.getItem(sessionKey) !== JSON.stringify(activeSession)
-    )) {
-        resetConnection();
-        message(ui.status, '다른 탭에서 Google Drive 연결이 변경되었습니다.');
-    }
+    if (event.key !== null && event.key !== settingsKey) return;
+    const updatedClientId = event.newValue || defaults;
+    if (updatedClientId === clientId) return;
+    forgetConnection();
+    clientId = updatedClientId;
+    message(ui.status, '다른 탭에서 Google Drive 연결 설정이 변경되었습니다.');
 });
 
 render();
+if (dashboard) restoreFromDashboard();
 if (clientId) {
-    const session = readSession();
-    if (session) {
-        startConnection(session);
-        refreshFiles();
-    }
     loadIdentity().catch(() => { /* Connection attempts report SDK errors. */ });
 }
