@@ -271,6 +271,10 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     assert.equal(await background(bar(page, 'handoff')), 'rgb(164, 107, 213)');
     assert.equal(await page.locator('.barcell.today.is-complete').first().evaluate(el => getComputedStyle(el).borderLeftColor), 'rgb(249, 115, 22)');
     checks.push('완료 프로젝트·하위 업무 회색, 미완료 색상과 오늘 표시 유지');
+    const barHeights = await page.locator('#gantt .bar').evaluateAll(bars =>
+      [...new Set(bars.map(el => el.getBoundingClientRect().height))]);
+    assert.deepEqual(barHeights, [24]);
+    checks.push('프로젝트와 하위 업무 막대 높이 24px 통일');
 
     await page.locator('#search').fill('QA 체크리스트');
     assert.equal(await page.locator('#summaryBody tr').count(), 2);
@@ -321,7 +325,10 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     await save(page);
     const newId = remote.projects.at(-1).id;
     assert.equal(await changeTag(page, newId).innerText(), '새 항목');
-    assert.equal(await bar(page, newId).evaluate(el => getComputedStyle(el).outlineStyle), 'solid');
+    assert.deepEqual(await bar(page, newId).evaluate(el => {
+      const style = getComputedStyle(el);
+      return [el.getBoundingClientRect().height, style.outlineStyle, style.outlineOffset];
+    }), [24, 'solid', '-2px']);
     assert.equal(remote.projects.at(-1).images, undefined);
     assert.equal((await stored(page)).projects.at(-1).images.length, 2);
     assert.match(await page.locator('#cloudStatusText').innerText(), /첨부는 브라우저/);
