@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quality Roadmap</title>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary: #1E3A8A;
+            --primary-light: #3B82F6;
+            --accent: #0D9488;
+            --bg-main: #F8FAFC;
+            --card-bg: #FFFFFF;
+            --text-main: #1E293B;
+            --text-muted: #64748B;
+            --border-color: #E2E8F0;
+            --shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Noto Sans KR', sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-main);
+            color: var(--text-main);
+            line-height: 1.6;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .container {
+            max-width: 1000px;
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            gap: 30px;
+        }
+
+        /* Slide / Section Cards */
+        .card {
+            background: var(--card-bg);
+            border-radius: 16px;
+            box-shadow: var(--shadow);
+            border: 1px solid var(--border-color);
+            padding: 40px;
+            position: relative;
+            overflow: hidden;
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        .card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.08);
+        }
+
+        /* Slide Header */
+        .slide-header {
+            border-bottom: 2px solid var(--primary);
+            padding-bottom: 12px;
+            margin-bottom: 24px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+        }
+
+        .slide-title {
+            font-size: 24px;
+            font-weight: 700;
+            color: var(--primary);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .slide-subtitle {
+            font-size: 14px;
+            color: var(--text-muted);
+            font-weight: 400;
+        }
+
+        /* Header Document Title */
+        .doc-header {
+            text-align: center;
+            padding: 30px;
+            background: linear-gradient(135deg, #1E3A8A 0%, #3B82F6 100%);
+            color: white;
+            border-radius: 16px;
+            margin-bottom: 10px;
+            box-shadow: var(--shadow);
+        }
+
+        .doc-header h1 {
+            font-size: 32px;
+            font-weight: 900;
+            letter-spacing: -0.5px;
+        }
+
+        .doc-header p {
+            font-size: 16px;
+            opacity: 0.9;
+            margin-top: 5px;
+        }
+
+        /* Footer */
+        .doc-footer {
+            margin-top: 20px;
+            padding-top: 15px;
+            border-top: 1px dashed var(--border-color);
+            font-size: 12px;
+            color: var(--text-muted);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        /* Grids & Content Blocks */
+        .grid-2 {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 20px;
+        }
+
+        .grid-4 {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+        }
+
+        .grid-3 {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 20px;
+        }
+
+        .info-box {
+            background: #F1F5F9;
+            border-radius: 10px;
+            padding: 20px;
+            border-left: 4px solid var(--primary-light);
+        }
+
+        .info-box h3 {
+            font-size: 16px;
+            color: var(--primary);
+            margin-bottom: 10px;
+        }
+
+        .info-box ul {
+            list-style: none;
+            padding-left: 0;
+        }
+
+        .info-box ul li {
+            position: relative;
+            padding-left: 18px;
+            margin-bottom: 8px;
+            font-size: 14px;
+        }
+
+        .info-box ul li::before {
+            content: "•";
+            position: absolute;
+            left: 0;
+            color: var(--primary-light);
+            font-weight: bold;
+        }
+
+        /* Flow Steps (5 Step) */
+        .step-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            gap: 12px;
+            margin-top: 20px;
+        }
+
+        .step-card {
+            background: #F8FAFC;
+            border: 1px solid var(--border-color);
+            border-radius: 10px;
+            padding: 16px;
+            text-align: center;
+            position: relative;
+        }
+
+        .step-number {
+            display: inline-block;
+            background: var(--primary-light);
+            color: white;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 12px;
+            margin-bottom: 8px;
+        }
+
+        .step-title {
+            font-size: 15px;
+            font-weight: 700;
+            color: var(--primary);
+            margin-bottom: 6px;
+        }
+
+        .step-desc {
+            font-size: 12px;
+            color: var(--text-muted);
+            word-break: keep-all;
+        }
+
+        /* Table Design */
+        .custom-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+            font-size: 14px;
+        }
+
+        .custom-table th {
+            background: var(--primary);
+            color: white;
+            padding: 12px;
+            text-align: left;
+            font-weight: 600;
+        }
+
+        .custom-table td {
+            padding: 12px;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .custom-table tr:nth-child(even) {
+            background-color: #F8FAFC;
+        }
+
+        /* Grid Badge Icons (06. Frameworks) */
+        .badge-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 15px;
+        }
+
+        .badge-item {
+            background: #F0F9FF;
+            border: 1px solid #BAE6FD;
+            border-radius: 10px;
+            padding: 15px;
+            text-align: center;
+        }
+
+        .badge-title {
+            font-size: 16px;
+            font-weight: 700;
+            color: #0369A1;
+        }
+
+        .badge-sub {
+            font-size: 12px;
+            color: var(--text-muted);
+            margin-top: 4px;
+        }
+
+        /* Roadmap Horizontal Process (11) */
+        .roadmap-flow {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .roadmap-step {
+            flex: 1;
+            min-width: 150px;
+            background: var(--primary);
+            color: white;
+            padding: 15px;
+            border-radius: 10px;
+            text-align: center;
+        }
+
+        .roadmap-step h4 {
+            font-size: 14px;
+            margin-bottom: 5px;
+            color: #93C5FD;
+        }
+
+        .roadmap-step p {
+            font-size: 12px;
+        }
+
+        .roadmap-arrow {
+            color: var(--primary-light);
+            font-weight: bold;
+            font-size: 18px;
+        }
+
+        /* Responsive Design */
+        @media (max-width: 768px) {
+            .roadmap-arrow {
+                display: none;
+            }
+            .slide-header {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 5px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+
+    <!-- Document Title Header -->
+    <div class="doc-header">
+        <h1>QUALITY ROADMAP</h1>
+        <p>품질 로드맵 및 프레임워크</p>
+    </div>
+
+    <!-- 01. 품질 비전, 전략 및 문화 -->
+    <div class="card">
+        <div class="slide-header">
+            <div class="slide-title">01. 품질 비전, 전략 및 문화</div>
+            <div class="slide-subtitle">Quality Vision, Strategy & Culture</div>
+        </div>
+
+        <div class="grid-2" style="margin-bottom: 20px;">
+            <div class="info-box" style="border-left-color: #1E3A8A;">
+                <h3>1. 비전 (Quality Vision)</h3>
+                <p style="font-size:14px;">최고 수준의 제품 및 서비스 품질을 달성하여 고객 만족을 극대화하고, 시장에서 신뢰받는 기업으로 자리매김합니다.</p>
+            </div>
+            <div class="info-box" style="border-left-color: #3B82F6;">
+                <h3>2. 전략 (Quality Strategy)</h3>
+                <p style="font-size:14px;">모든 단계에서 품질을 내재화하고, 데이터 기반의 의사결정을 통해 지속적인 개선을 추구하며, 혁신적인 품질 문화를 구축합니다.</p>
+            </div>
+        </div>
+
+        <h3 style="font-size:16px; color:var(--primary); margin-bottom:12px;">4대 핵심 품질 문화</h3>
+        <div class="grid-4">
+            <div class="badge-item" style="background:#FFFBEB; border-color:#FDE68A;">
+                <div class="badge-title" style="color:#D97706;">1. 고객 중심</div>
+                <div class="badge-sub">Customer Focus<br>고객 요구사항 충족 및 경험 최우선 고려</div>
+            </div>
+            <div class="badge-item" style="background:#EFF6FF; border-color:#BFDBFE;">
+                <div class="badge-title" style="color:#2563EB;">2. 예방 품질</div>
+                <div class="badge-sub">Preventive Quality<br>잠재 위험 식별 및 결함 사전 예방</div>
+            </div>
+            <div class="badge-item" style="background:#F0FDF4; border-color:#BBF7D0;">
+                <div class="badge-title" style="color:#16A34A;">3. 표준화</div>
+                <div class="badge-sub">Standardization<br>절차 표준화를 통한 일관된 품질 보장</div>
+            </div>
+            <div class="badge-item" style="background:#FDF2F8; border-color:#FBCFE8;">
+                <div class="badge-title" style="color:#DB2777;">4. 지속 개선</div>
+                <div class="badge-sub">Continuous Improvement<br>피드백을 통한 발전 및 혁신 문화 조성</div>
+            </div>
+        </div>
+
+        <div class="doc-footer">
+            <span>해당 자료는 체계적인 개발·제조-품질-고객을 잇는 통합 QA/QC 프레임워크 교육을 목적으로 작성한 개인 문서입니다.</span>
+            <span>작성자: 지영섭</span>
+        </div>
+    </div>
+
+    <!-- 02. 품질경영시스템 (QMS) -->
+    <div class="card">
+        <div class="slide-header">
+            <div class="slide-title">02. 품질경영시스템 (QMS)</div>
+            <div class="slide-subtitle">Quality Management System</div>
+        </div>
+
+        <div class="grid-3">
+            <div class="info-box">
+                <h3>표준 & 심사 체계</h3>
+                <ul>
+                    <li>품질 경영시스템(QMS) 구축</li>
+                    <li>국제 품질경영 표준 (ISO 9001)</li>
+                    <li>내부 심사 (Internal Audit)</li>
+                    <li>고객 심사 (Customer Audit)</li>
+                </ul>
+            </div>
+            <div class="info-box">
+                <h3>문서 및 표준 관리</h3>
+                <ul>
+                    <li>문서관리 (Document Control)</li>
+                    <li>표준작업절차 (SOP) 작성 및 준수</li>
+                    <li>품질 기록 통제 및 이력 관리</li>
+                    <li>최신 개정본 버전 관리(유지·보수)</li>
+                </ul>
+            </div>
+            <div class="info-box">
+                <h3>변경 및 공정 관리</h3>
+                <ul>
+                    <li>변경관리 (Change Management)</li>
+                    <li>4M(Man, Machine, Material, Method) 변경 통제</li>
+                    <li>리스크 평가 및 영향을 최소화</li>
+                    <li>승인 절차 모니터링</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="doc-footer">
+            <span>해당 자료는 체계적인 개발·제조-품질-고객을 잇는 통합 QA/QC 프레임워크 교육을 목적으로 작성한 개인 문서입니다.</span>
+            <span>작성자: 지영섭</span>
+        </div>
+    </div>
+
+    <!-- 03. 개발 품질 (Development Quality) -->
+    <div class="card">
+        <div class="slide-header">
+            <div class="slide-title">03. 개발 품질 (Development Quality)</div>
+            <div class="slide-subtitle">제품 개발 초기부터 품질을 내재화하는 5단계 품질 보증 프로세스</div>
+        </div>
+
+        <p style="font-size:14px; margin-bottom:15px; color:var(--text-muted);">
+            개발 단계별 검증 기법과 통제 기준을 적용하여 잠재적 결함을 선제적으로 예방합니다.
+        </p>
+
+        <div class="step-container">
+            <div class="step-card">
+                <span class="step-number">STEP 01</span>
+                <div class="step-title">요구사항 검토</div>
+                <div class="step-desc">Requirement Review<br>개발 초기 명확한 명세 검증 및 추적성 확보</div>
+            </div>
+            <div class="step-card">
+                <span class="step-number">STEP 02</span>
+                <div class="step-title">위험 분석</div>
+                <div class="step-desc">Risk Analysis<br>FMEA 및 잠재 결함 요소 선제적 파악 및 예방</div>
+            </div>
+            <div class="step-card">
+                <span class="step-number">STEP 03</span>
+                <div class="step-title">설계 검토</div>
+                <div class="step-desc">Design Review<br>시스템 아키텍처 및 디자인 타당성 점검</div>
+            </div>
+            <div class="step-card">
+                <span class="step-number">STEP 04</span>
+                <div class="step-title">품질 게이트</div>
+                <div class="step-desc">Quality Gate<br>단계별 출구 기준 (Exit Criteria) 검증</div>
+            </div>
+            <div class="step-card">
+                <span class="step-number">STEP 05</span>
+                <div class="step-title">시험 전략 & 계획</div>
+                <div class="step-desc">Test Strategy & Plan<br>검증 범위 및 품질 자원 효율적 배분 수립</div>
+            </div>
+        </div>
+
+        <div class="doc-footer">
+            <span>해당 자료는 체계적인 개발·제조-품질-고객을 잇는 통합 QA/QC 프레임워크 교육을 목적으로 작성한 개인 문서입니다.</span>
+            <span>작성자: 지영섭</span>
+        </div>
+    </div>
+
+    <!-- 04. 시험 및 검증 (Testing & Validation) -->
+    <div class="card">
+        <div class="slide-header">
+            <div class="slide-title">04. 시험 및 검증 (Testing & Validation)</div>
+            <div class="slide-subtitle">Test Execution & Reliability Validation</div>
+        </div>
+
+        <table class="custom-table">
+            <thead>
+                <tr>
+                    <th style="width: 25%;">구분</th>
+                    <th style="width: 35%;">주요 활동 및 기법</th>
+                    <th style="width: 40%;">목적 및 설명</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>검증 및 추적성</strong></td>
+                    <td>RTM, Verification, Validation</td>
+                    <td>요구사항 추적성 매트릭스 확보 및 명세 충족 여부 검증</td>
+                </tr>
+                <tr>
+                    <td><strong>시험 실행 방식</strong></td>
+                    <td>Manual Test, Test Automation, Regression Test</td>
+                    <td>수동 검증 및 효율적인 자동화 시험, 변경 영향 회귀 시험</td>
+                </tr>
+                <tr>
+                    <td><strong>기능 및 성능 시험</strong></td>
+                    <td>Functional, Integration, Performance, System, Stress</td>
+                    <td>단위/통합 기능 검증, 부하 상태에서의 시스템 안정성 측정</td>
+                </tr>
+                <tr>
+                    <td><strong>신뢰성 및 현장 시험</strong></td>
+                    <td>Acceptance Test, Reliability Test, Field Test</td>
+                    <td>고객 인수 조건 충족, 장기 신뢰성 평가 및 실제 환경 시험</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="doc-footer">
+            <span>해당 자료는 체계적인 개발·제조-품질-고객을 잇는 통합 QA/QC 프레임워크 교육을 목적으로 작성한 개인 문서입니다.</span>
+            <span>작성자: 지영섭</span>
+        </div>
+    </div>
+
+    <!-- 05. 제조 품질 (Manufacturing Quality) -->
+    <div class="card">
+        <div class="slide-header">
+            <div class="slide-title">05. 제조 품질 (Manufacturing Quality)</div>
+            <div class="slide-subtitle">Manufacturing & Process Quality Control</div>
+        </div>
+
+        <div class="grid-3">
+            <div class="info-box">
+                <h3>3단계 검사 체계</h3>
+                <ul>
+                    <li>수입검사 (IQC): 원자재 품질 확보</li>
+                    <li>공정품질관리 (PQC): 제조 중 결함 방지</li>
+                    <li>출하검사 (OQC): 완제품 최종 보증</li>
+                </ul>
+            </div>
+            <div class="info-box">
+                <h3>검사 및 측정 관리</h3>
+                <ul>
+                    <li>외관검사 (Visual Inspection)</li>
+                    <li>샘플링 검사 (Sampling Inspection)</li>
+                    <li>측정시스템 관리 (Measurement System)</li>
+                </ul>
+            </div>
+            <div class="info-box">
+                <h3>수율 및 성과 관리</h3>
+                <ul>
+                    <li>수율 관리 (Yield Management)</li>
+                    <li>초도합격률 (First Pass Yield, FPY)</li>
+                    <li>공정 로스 최소화 및 생산성 향상</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="doc-footer">
+            <span>해당 자료는 체계적인 개발·제조-품질-고객을 잇는 통합 QA/QC 프레임워크 교육을 목적으로 작성한 개인 문서입니다.</span>
+            <span>작성자: 지영섭</span>
+        </div>
+    </div>
+
+    <!-- 06. 품질 기법 및 프레임워크 -->
+    <div class="card">
+        <div class="slide-header">
+            <div class="slide-title">06. 품질 기법 및 프레임워크</div>
+            <div class="slide-subtitle">Quality Tools & Engineering Methodologies</div>
+        </div>
+
+        <div class="badge-grid">
+            <div class="badge-item">
+                <div class="badge-title">FMEA</div>
+                <div class="badge-sub">고장형태 및 영향분석</div>
+            </div>
+            <div class="badge-item">
+                <div class="badge-title">SPC</div>
+                <div class="badge-sub">통계적 공정관리</div>
+            </div>
+            <div class="badge-item">
+                <div class="badge-title">MSA</div>
+                <div class="badge-sub">측정시스템 분석</div>
+            </div>
+            <div class="badge-item">
+                <div class="badge-title">APQP</div>
+                <div class="badge-sub">사전제품품질계획</div>
+            </div>
+            <div class="badge-item">
+                <div class="badge-title">DOE</div>
+                <div class="badge-sub">실험계획법 최적화</div>
+            </div>
+            <div class="badge-item">
+                <div class="badge-title">PPAP</div>
+                <div class="badge-sub">생산부품승인절차</div>
+            </div>
+            <div class="badge-item">
+                <div class="badge-title">Six Sigma</div>
+                <div class="badge-sub">DMAIC 기반 문제해결</div>
+            </div>
+            <div class="badge-item">
+                <div class="badge-title">Cpk</div>
+                <div class="badge-sub">공정능력지수 평가</div>
+            </div>
+            <div class="badge-item">
+                <div class="badge-title">Lean & Kaizen</div>
+                <div class="badge-sub">낭비 제거 및 지속적 개선</div>
+            </div>
+        </div>
+
+        <div class="doc-footer">
+            <span>해당 자료는 체계적인 개발·제조-품질-고객을 잇는 통합 QA/QC 프레임워크 교육을 목적으로 작성한 개인 문서입니다.</span>
+            <span>작성자: 지영섭</span>
+        </div>
+    </div>
+
+    <!-- 07. 고객 품질 (Customer Quality) -->
+    <div class="card">
+        <div class="slide-header">
+            <div class="slide-title">07. 고객 품질 (Customer Quality)</div>
+            <div class="slide-subtitle">Customer Satisfaction & Claim Management</div>
+        </div>
+
+        <div class="grid-2">
+            <div class="info-box">
+                <h3>고객 대응 및 문제 해결</h3>
+                <ul>
+                    <li>고객의 소리 (VOC) & 고객불만 (Claim): 피드백 수렴</li>
+                    <li>근본원인분석 (RCA): 5-Why 등을 통한 원인 규명</li>
+                    <li>8D Report: 8단계 체계적 문제 해결 보고서 작성</li>
+                    <li>CAPA: 시정 및 예방조치 (Corrective/Preventive Action)</li>
+                </ul>
+            </div>
+            <div class="info-box">
+                <h3>파트너십 & 보증 관리</h3>
+                <ul>
+                    <li>고객심사 (Customer Audit): 고객사 대응 및 신뢰 확보</li>
+                    <li>협력사 품질관리 (SQM): 공급망 전체 품질 강화</li>
+                    <li>보증품 분석 (Warranty Analysis): 필드 피드백 필터링</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="doc-footer">
+            <span>해당 자료는 체계적인 개발·제조-품질-고객을 잇는 통합 QA/QC 프레임워크 교육을 목적으로 작성한 개인 문서입니다.</span>
+            <span>작성자: 지영섭</span>
+        </div>
+    </div>
+
+    <!-- 08. 품질 데이터 및 핵심 지표 -->
+    <div class="card">
+        <div class="slide-header">
+            <div class="slide-title">08. 품질 데이터 및 핵심 지표</div>
+            <div class="slide-subtitle">Data-driven Quality Analytics</div>
+        </div>
+
+        <div class="grid-2" style="margin-bottom:20px;">
+            <div class="info-box">
+                <h3>데이터 기반 품질 분석 시스템</h3>
+                <ul>
+                    <li>핵심성과지표(KPI): 목표 대비 품질 실적 정기 평가</li>
+                    <li>백만개당 불량수 (DPPM) & 불량률: 정밀 불량 모니터링</li>
+                    <li>파레토 분석 (Pareto) & 추세 분석: 핵심 개선 타겟 선정</li>
+                    <li>결함 분석 & 대시보드: 품질 데이터 실시간 시각화</li>
+                </ul>
+            </div>
+            <div class="badge-item" style="display:flex; flex-direction:column; justify-content:center; text-align:left; background:#F8FAFC;">
+                <div class="badge-title" style="color:var(--primary); font-size:18px; margin-bottom:8px;">DPPM / PPM / FPY</div>
+                <p style="font-size:13px; color:var(--text-main); line-height:1.5;">
+                    <strong>*DPPM (Defective Parts Per Million):</strong><br>
+                    생산된 제품 100만개당 발생하는 불량품의 개수를 뜻하는 제조업 품질관리 지표
+                </p>
+                <div style="background:#E2E8F0; padding:8px 12px; border-radius:6px; margin-top:10px; font-size:12px; font-weight:bold; text-align:center; color:#334155;">
+                    공식: (불량품 / 출하량 or 생산수) × 1,000,000
+                </div>
+            </div>
+        </div>
+
+        <div class="doc-footer">
+            <span>해당 자료는 체계적인 개발·제조-품질-고객을 잇는 통합 QA/QC 프레임워크 교육을 목적으로 작성한 개인 문서입니다.</span>
+            <span>작성자: 지영섭</span>
+        </div>
+    </div>
+
+    <!-- 09. 품질 자동화 및 디지털화 -->
+    <div class="card">
+        <div class="slide-header">
+            <div class="slide-title">09. 품질 자동화 및 디지털화</div>
+            <div class="slide-subtitle">Digital Transformation & Automation</div>
+        </div>
+
+        <p style="font-size:15px; font-weight:600; color:var(--primary); margin-bottom:15px;">
+            최신 스마트 기술을 활용한 품질 모니터링 혁신
+        </p>
+
+        <div class="grid-2">
+            <div class="info-box">
+                <h3>핵심 영역</h3>
+                <ul>
+                    <li><strong>스마트 검사:</strong> 시험 자동화, 비전검사 (Machine Vision), AI 검사</li>
+                    <li><strong>시스템 연동:</strong> MES (제조실행), ERP, Jira (이슈 관리)</li>
+                    <li><strong>지속적 배포:</strong> CI/CD 연동 품질 통제</li>
+                    <li><strong>데이터 분석:</strong> 로그 분석 (Log Analysis), 실시간 데이터 시각화</li>
+                </ul>
+            </div>
+            <div class="badge-item" style="display:flex; flex-direction:column; justify-content:center; align-items:center; gap:10px; background:#F0FDF4;">
+                <div style="font-size:14px; font-weight:bold; color:#166534;">실시간 모니터링 대시보드 지표</div>
+                <div style="display:flex; gap:15px; width:100%; justify-content:space-around;">
+                    <div style="text-align:center;">
+                        <span style="font-size:12px; color:var(--text-muted);">불량률</span>
+                        <div style="font-size:20px; font-weight:bold; color:#DC2626;">0.00%</div>
+                    </div>
+                    <div style="text-align:center;">
+                        <span style="font-size:12px; color:var(--text-muted);">달성률</span>
+                        <div style="font-size:20px; font-weight:bold; color:#2563EB;">75.00%</div>
+                    </div>
+                    <div style="text-align:center;">
+                        <span style="font-size:12px; color:var(--text-muted);">가동률</span>
+                        <div style="font-size:20px; font-weight:bold; color:#16A34A;">100%</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="doc-footer">
+            <span>해당 자료는 체계적인 개발·제조-품질-고객을 잇는 통합 QA/QC 프레임워크 교육을 목적으로 작성한 개인 문서입니다.</span>
+            <span>작성자: 지영섭</span>
+        </div>
+    </div>
+
+    <!-- 10. 지속 개선 (Continuous Improvement) -->
+    <div class="card">
+        <div class="slide-header">
+            <div class="slide-title">10. 지속 개선 (Continuous Improvement)</div>
+            <div class="slide-subtitle">Continuous Improvement & Knowledge Sharing</div>
+        </div>
+
+        <div class="step-container" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));">
+            <div class="step-card">
+                <span class="step-number" style="background:var(--primary);">1</span>
+                <div class="step-title">PDCA 사이클</div>
+                <div class="step-desc">PDCA 표준화 프로세스 가동</div>
+            </div>
+            <div class="step-card">
+                <span class="step-number" style="background:var(--primary);">2</span>
+                <div class="step-title">표준 개정 & DX</div>
+                <div class="step-desc">개선 사항 표준화 반영 및 DX전환</div>
+            </div>
+            <div class="step-card">
+                <span class="step-number" style="background:var(--primary);">3</span>
+                <div class="step-title">지식 공유</div>
+                <div class="step-desc">교훈관리 및 노하우 확산</div>
+            </div>
+            <div class="step-card">
+                <span class="step-number" style="background:var(--primary);">4</span>
+                <div class="step-title">품질 혁신</div>
+                <div class="step-desc">우수사례 수립 및 경쟁력 강화</div>
+            </div>
+        </div>
+
+        <div class="doc-footer">
+            <span>해당 자료는 체계적인 개발·제조-품질-고객을 잇는 통합 QA/QC 프레임워크 교육을 목적으로 작성한 개인 문서입니다.</span>
+            <span>작성자: 지영섭</span>
+        </div>
+    </div>
+
+    <!-- 11. 한눈에 보는 품질 로드맵 전체 흐름 -->
+    <div class="card">
+        <div class="slide-header">
+            <div class="slide-title">11. 한눈에 보는 품질 로드맵 전체 흐름</div>
+            <div class="slide-subtitle">End-to-End Quality Architecture Overview</div>
+        </div>
+
+        <div class="roadmap-flow">
+            <div class="roadmap-step">
+                <h4>품질 비전/전략</h4>
+                <p>목표 및 문화 수립</p>
+            </div>
+            <span class="roadmap-arrow">&gt;</span>
+            <div class="roadmap-step">
+                <h4>QMS/개발 품질</h4>
+                <p>표준화 & Quality Gate</p>
+            </div>
+            <span class="roadmap-arrow">&gt;</span>
+            <div class="roadmap-step">
+                <h4>시험·검증/제조</h4>
+                <p>검사 & FPY/수율 관리</p>
+            </div>
+            <span class="roadmap-arrow">&gt;</span>
+            <div class="roadmap-step">
+                <h4>고객 품질 / 데이터</h4>
+                <p>VOC, KPI & 자동화</p>
+            </div>
+            <span class="roadmap-arrow">&gt;</span>
+            <div class="roadmap-step">
+                <h4>지속 개선</h4>
+                <p>PDCA & DX 혁신</p>
+            </div>
+        </div>
+
+        <div class="doc-footer">
+            <span>해당 자료는 체계적인 개발·제조-품질-고객을 잇는 통합 QA/QC 프레임워크 교육을 목적으로 작성한 개인 문서입니다.</span>
+            <span>작성자: 지영섭</span>
+        </div>
+    </div>
+
+</div>
+
+</body>
+</html>
