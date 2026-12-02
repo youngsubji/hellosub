@@ -320,7 +320,16 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     const memoAppearance = locator => locator.evaluate(el => [el.style.fontSize, getComputedStyle(el).fontWeight, getComputedStyle(el).color]);
     assert.deepEqual(await memoAppearance(memo), ['10pt', '400', 'rgb(0, 0, 0)']);
     const styledMemo = '검증 일정 <A>\n  첫째 줄\n둘째 줄';
-    const styledMemoSettings = { size: 14, bold: true, color: 'red' };
+    const blueText = '검증 일정';
+    const lightText = '첫째 줄';
+    const lightStart = styledMemo.indexOf(lightText);
+    const styledMemoSettings = {
+      size: 14, bold: true, color: 'red',
+      ranges: [
+        { start: 0, end: blueText.length, color: 'blue' },
+        { start: lightStart, end: lightStart + lightText.length, bold: false },
+      ],
+    };
     await memo.fill(styledMemo);
     await page.locator('#memoSize').fill('14');
     await page.locator('#memoColor').selectOption('blue');
@@ -332,6 +341,35 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     await memo.press('Control+b');
     await page.locator('#memoColor').selectOption('red');
     assert.deepEqual(await memoAppearance(memo), ['14pt', '700', 'rgb(196, 32, 32)']);
+    async function selectMemoText(locator, text) {
+      await locator.evaluate((editor, text) => {
+        const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const node = walker.currentNode;
+          const offset = node.data.indexOf(text);
+          if (offset < 0) continue;
+          editor.focus();
+          const selection = window.getSelection();
+          selection.setBaseAndExtent(node, offset, node, offset + text.length);
+          return;
+        }
+        throw Error('메모에서 선택할 문구를 찾을 수 없습니다.');
+      }, text);
+    }
+    async function checkMemoRanges(locator) {
+      const blue = locator.locator('[data-memo-color="blue"]');
+      const regular = locator.locator('[data-memo-bold="false"]');
+      assert.equal(await blue.textContent(), blueText);
+      assert.equal(await regular.textContent(), lightText);
+      assert.equal(await blue.evaluate(el => getComputedStyle(el).color), 'rgb(29, 78, 216)');
+      assert.equal(await regular.evaluate(el => getComputedStyle(el).fontWeight), '400');
+    }
+    await selectMemoText(memo, blueText);
+    await page.locator('#memoColor').selectOption('blue');
+    assert.equal(await page.evaluate(() => getSelection().toString()), blueText);
+    await selectMemoText(memo, lightText);
+    await memo.press('Control+b');
+    await checkMemoRanges(memo);
     await page.locator('#submitBtn').click();
     assert.ok(await page.locator('#modal').evaluate(el => el.classList.contains('show')));
     await page.locator('#name').fill('이미지 등록 프로젝트');
@@ -369,6 +407,7 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     const tooltipMemo = tooltip.locator('.gantt-tooltip-memo > div');
     assert.equal(await tooltipMemo.textContent(), styledMemo);
     assert.deepEqual(await memoAppearance(tooltipMemo), ['14pt', '700', 'rgb(196, 32, 32)']);
+    await checkMemoRanges(tooltipMemo);
     assert.equal(await tooltipMemo.evaluate(el => getComputedStyle(el).whiteSpace), 'pre-wrap');
     assert.equal(await tooltip.evaluate(el => {
       const box = el.getBoundingClientRect();
@@ -382,12 +421,13 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     assert.deepEqual((await stored(page)).projects.at(-1).memoStyle, styledMemoSettings);
     assert.equal((await stored(page)).projects.at(-1).images.length, 2);
     assert.match(await page.locator('#cloudStatusText').innerText(), /브라우저에 저장됨 \(첨부, 메모 서식\)/);
-    checks.push('메모 기본 서식·크기·색상·Ctrl+B, 간트 툴팁 정렬과 줄바꿈');
+    checks.push('메모 기본 서식, 선택 구간 색상과 Ctrl+B, 간트 툴팁 정렬과 줄바꿈');
     checks.push('파일 선택과 드래그, 3개 이미지 형식, 미리보기, 개별 삭제 및 파일·개수 제한');
 
     await bar(page, newId).click();
     assert.equal(await thumbs(page).count(), 2);
     assert.deepEqual(await memoAppearance(memo), ['14pt', '700', 'rgb(196, 32, 32)']);
+    await checkMemoRanges(memo);
     await page.locator('#attachmentList [data-remove="0"]').click();
     await page.keyboard.press('Escape');
     await edit(page, newId);
@@ -433,6 +473,7 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     const otherPage = await newPage();
     await edit(otherPage, newId);
     assert.deepEqual(await memoAppearance(otherPage.locator('#memo')), ['14pt', '700', 'rgb(196, 32, 32)']);
+    await checkMemoRanges(otherPage.locator('#memo'));
     await otherPage.keyboard.press('Escape');
     await edit(otherPage, taskId);
     assert.equal(await thumbs(otherPage).count(), 1);

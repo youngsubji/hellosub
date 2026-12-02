@@ -593,8 +593,23 @@
         .memo-controls label { display: flex; align-items: center; gap: 6px; }
         .memo-controls input { width: 76px; }
         .memo-controls select, .memo-controls button { width: auto; }
-        .memo-controls [aria-pressed="true"] { background: #eaf1ff; border-color: #8aaafa; color: #153d98; }
-        #memo { min-height: 88px; resize: vertical; line-height: 1.55; }
+        .memo-controls :is([aria-pressed="true"], [aria-pressed="mixed"]) {
+            background: #eaf1ff; border-color: #8aaafa; color: #153d98;
+        }
+        #memo {
+            min-height: 88px;
+            max-height: 50vh;
+            overflow: auto;
+            resize: vertical;
+            padding: 10px 12px;
+            border: 1px solid #dce4f0;
+            border-radius: 9px;
+            background: white;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            line-height: 1.55;
+        }
+        #memo:focus-visible { outline: 2px solid #8aaafa; outline-offset: 1px; }
 
         .calendar {
             margin-top: 14px;
@@ -1116,8 +1131,8 @@
                         <input id="owner" required maxlength="60">
                     </div>
                     <div class="field wide">
-                        <label for="memo">메모</label>
-                        <div class="memo-controls" role="group" aria-label="메모 전체 서식">
+                        <label id="memoLabel">메모</label>
+                        <div class="memo-controls" role="group" aria-label="메모 서식">
                             <label for="memoSize">글꼴 크기
                                 <input type="number" id="memoSize" min="8" max="32" step="1" value="10" required>
                                 <span>pt</span>
@@ -1125,13 +1140,14 @@
                             <button type="button" id="memoBold" aria-pressed="false" aria-keyshortcuts="Control+B Meta+B" title="Ctrl+B">굵게</button>
                             <label for="memoColor">글꼴 색
                                 <select id="memoColor">
-                                    <option value="black">검은색</option>
+                                    <option value="" disabled>혼합</option>
+                                    <option value="black" selected>검은색</option>
                                     <option value="blue">파란색</option>
                                     <option value="red">빨간색</option>
                                 </select>
                             </label>
                         </div>
-                        <textarea id="memo" rows="3" maxlength="2000"></textarea>
+                        <div id="memo" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="memoLabel"></div>
                     </div>
                     <div class="field wide" id="progressField">
                         <label>일정 기준 진행률 (날짜 자동 계산)</label>
@@ -1345,6 +1361,7 @@
         })();
     </script>
 
+    <script src="./memo-editor.js"></script>
     <!-- 알림 토스트 -->
 
 
@@ -1393,6 +1410,7 @@
         let localFileWrite = Promise.resolve();
         let cloudImageSchema = 0;
         let cloudMemoSchema = 0;
+        let cloudMemoRangeSchema = 0;
         let isSyncing = false;
         let isLoading = false;
         let localRevision = 0;
@@ -1427,10 +1445,12 @@ const MAX_TOTAL_IMAGE_CHARS = ${MAX_TOTAL_IMAGE_CHARS};
 const MAX_IMAGE_NAME = ${MAX_IMAGE_NAME};
 const IMAGE_HEADERS = ["첨부 이미지 1", "첨부 이미지 2", "첨부 이미지 3"];
 const MEMO_STYLE_HEADER = "메모 서식 (JSON)";
+const MEMO_COLORS = ["black", "blue", "red"];
 const PROJECT_HEADERS = ["프로젝트 ID", "프로젝트명", "담당자", "시작일", "종료일", "진행상태", "색상", "메모", "최종수정일시"];
 const TASK_HEADERS = ["업무 ID", "소속 프로젝트 ID", "업무명", "담당자", "시작일", "종료일", "진행상태", "메모", "최종수정일시"];
 
 ${validAttachment.toString()}
+${normalizeMemoRanges.toString()}
 ${normalizeMemoStyle.toString()}
 
 function readRows(sheet) {
@@ -1449,10 +1469,26 @@ function readRows(sheet) {
 
 function storedMemoStyle(row) {
   try {
-    return row[12] ? normalizeMemoStyle(JSON.parse(row[12])) : undefined;
+    if (!row[12]) return undefined;
+    const style = JSON.parse(row[12]);
+    const ranges = Array.isArray(style?.packedRanges)
+      ? style.packedRanges.filter(Array.isArray).map(([start, end, weight, color]) => ({
+        start, end, bold: weight === 0 ? undefined : weight === 2, color: MEMO_COLORS[color - 1]
+      }))
+      : style?.ranges;
+    return normalizeMemoStyle({ ...style, ranges }, String(row[7] || "").length);
   } catch {
     return undefined;
   }
+}
+
+function memoStyleCell(style) {
+  if (!style) return "";
+  const { ranges, ...base } = style;
+  // Keep per-character formatting below the Google Sheets cell limit.
+  if (ranges?.length) base.packedRanges = ranges.map(({ start, end, bold, color }) =>
+    [start, end, bold === undefined ? 0 : bold ? 2 : 1, MEMO_COLORS.indexOf(color) + 1]);
+  return JSON.stringify(base);
 }
 
 function storedImages(row) {
@@ -1468,7 +1504,7 @@ function withSheetLock(work) {
   let result;
   try {
     lock.waitLock(15000);
-    result = { status: "success", imageSchema: 1, memoStyleSchema: 1, ...work() };
+    result = { status: "success", imageSchema: 1, memoStyleSchema: 1, memoRangeSchema: 1, ...work() };
   } catch (err) {
     result = { status: "error", message: err.message };
   } finally {
@@ -1524,10 +1560,14 @@ function doPost(e) {
           return JSON.stringify({ name: image.name, dataUrl: image.dataUrl });
         });
         while (cells.length < MAX_ATTACHMENTS) cells.push("");
-        const memoStyle = item.memoStyle === undefined
-          ? (previous ? storedMemoStyle(previous) : undefined)
-          : normalizeMemoStyle(item.memoStyle);
-        return valuesFor(item).concat(cells, memoStyle ? JSON.stringify(memoStyle) : "");
+        const memoText = String(item.memo || "");
+        const savedStyle = previous ? storedMemoStyle(previous) : undefined;
+        const nextStyle = item.memoStyle ?? savedStyle;
+        const ranges = item.memoStyle?.ranges ??
+          (previous && String(previous[7] || "") === memoText ? savedStyle?.ranges : undefined);
+        const memoStyle = nextStyle === undefined ? undefined
+          : normalizeMemoStyle({ ...nextStyle, ranges }, memoText.length);
+        return valuesFor(item).concat(cells, memoStyleCell(memoStyle));
       })];
     }
 
@@ -1626,43 +1666,13 @@ function formatHeaderRow(sheet, numCols, bgColor) {
             return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
         }
 
-        function normalizeMemoStyle(style) {
-            const size = Number(style?.size);
-            return {
-                size: Number.isInteger(size) && size >= 8 && size <= 32 ? size : 10,
-                bold: style?.bold === true,
-                color: ['black', 'blue', 'red'].includes(style?.color) ? style.color : 'black'
-            };
-        }
-
         function sameMemoStyle(left, right) {
-            const a = normalizeMemoStyle(left);
-            const b = normalizeMemoStyle(right);
-            return a.size === b.size && a.bold === b.bold && a.color === b.color;
+            return JSON.stringify(normalizeMemoStyle(left)) === JSON.stringify(normalizeMemoStyle(right));
         }
 
         function memoStyleCSS(style) {
             const { size, bold, color } = normalizeMemoStyle(style);
-            const colors = { black: '#000000', blue: '#1d4ed8', red: '#c42020' };
-            return `font-size:${size}pt;font-weight:${bold ? 700 : 400};color:${colors[color]}`;
-        }
-
-        function readMemoStyle() {
-            return normalizeMemoStyle({
-                size: document.getElementById('memoSize').value,
-                bold: document.getElementById('memoBold').getAttribute('aria-pressed') === 'true',
-                color: document.getElementById('memoColor').value
-            });
-        }
-
-        function applyMemoStyle() {
-            document.getElementById('memo').style.cssText = memoStyleCSS(readMemoStyle());
-        }
-
-        function toggleMemoBold() {
-            const button = document.getElementById('memoBold');
-            button.setAttribute('aria-pressed', button.getAttribute('aria-pressed') !== 'true');
-            applyMemoStyle();
+            return `font-size:${size}pt;font-weight:${bold ? 700 : 400};color:${memoColorHex(color)}`;
         }
 
         function uid() {
@@ -1699,11 +1709,11 @@ function formatHeaderRow(sheet, numCols, bgColor) {
             return { ...snapshot, projects: snapshot.projects.map(transform), tasks: snapshot.tasks.map(transform) };
         }
 
-        function withoutPendingFields(snapshot, clearImages = true, clearMemo = true) {
+        function withoutPendingFields(snapshot, clearImages = true, clearMemo = true, clearRanges = clearMemo) {
             return mapItems(snapshot, ({ imagesPending, memoStylePending, ...item }) => ({
                 ...item,
                 ...(!clearImages && imagesPending ? { imagesPending } : {}),
-                ...(!clearMemo && memoStylePending ? { memoStylePending } : {})
+                ...(memoStylePending && (!clearMemo || (!clearRanges && item.memoStyle?.ranges?.length)) ? { memoStylePending } : {})
             }));
         }
 
@@ -1711,8 +1721,9 @@ function formatHeaderRow(sheet, numCols, bgColor) {
             return data.projects.some(item => item.imagesPending) || data.tasks.some(item => item.imagesPending);
         }
 
-        function hasPendingMemoStyles() {
-            return data.projects.some(item => item.memoStylePending) || data.tasks.some(item => item.memoStylePending);
+        function hasPendingMemoStyles(includeRanges = true) {
+            const pending = item => item.memoStylePending && (includeRanges || !item.memoStyle?.ranges?.length);
+            return data.projects.some(pending) || data.tasks.some(pending);
         }
 
         async function encodeAttachment(file) {
@@ -1991,13 +2002,18 @@ function formatHeaderRow(sheet, numCols, bgColor) {
         function mergeRemote(result) {
             const schema = result.imageSchema === 1 ? 1 : 0;
             const memoSchema = result.memoStyleSchema === 1 ? 1 : 0;
+            const rangeSchema = result.memoRangeSchema === 1 ? 1 : 0;
             const remote = result.data;
             const merge = (local, incoming) => {
                 const indexed = new Map(local.map(item => [item.id, item]));
                 return incoming.map(({ images, imagesPending, memoStyle, memoStylePending, ...item }) => {
                     const saved = indexed.get(item.id);
-                    const style = saved?.memoStylePending || memoSchema !== 1 ? saved?.memoStyle ?? memoStyle : memoStyle;
-                    if (style !== undefined) item.memoStyle = normalizeMemoStyle(style);
+                    const keepLocal = saved?.memoStylePending || memoSchema !== 1;
+                    const style = keepLocal ? saved?.memoStyle ?? memoStyle : memoStyle;
+                    const ranges = (keepLocal || rangeSchema !== 1) && saved?.memoStyle
+                        ? (saved.memo === item.memo ? saved.memoStyle.ranges : undefined)
+                        : memoStyle?.ranges;
+                    if (style !== undefined) item.memoStyle = normalizeMemoStyle({ ...style, ranges }, String(item.memo || '').length);
                     if (saved?.memoStylePending) item.memoStylePending = true;
                     if (saved?.imagesPending) return { ...item, images: saved.images, imagesPending: true };
                     if (schema === 1) {
@@ -2020,6 +2036,7 @@ function formatHeaderRow(sheet, numCols, bgColor) {
             }
             cloudImageSchema = schema;
             cloudMemoSchema = memoSchema;
+            cloudMemoRangeSchema = rangeSchema;
         }
 
         function cloudSaved(message) {
@@ -2027,7 +2044,9 @@ function formatHeaderRow(sheet, numCols, bgColor) {
             saveGdConfig();
             const browserOnly = [];
             if (cloudImageSchema !== 1 && hasPendingImages()) browserOnly.push('첨부');
-            if (cloudMemoSchema !== 1 && hasPendingMemoStyles()) browserOnly.push('메모 서식');
+            if ((cloudMemoSchema !== 1 && hasPendingMemoStyles()) ||
+                (cloudMemoRangeSchema !== 1 && [...data.projects, ...data.tasks].some(item =>
+                    item.memoStylePending && item.memoStyle?.ranges?.length))) browserOnly.push('메모 서식');
             const suffix = browserOnly.length ? ' · 브라우저에 저장됨 (' + browserOnly.join(', ') + ')' : '';
             setCloudStatus('synced', message + ' (' + gdConfig.lastSync + ')' + suffix);
         }
@@ -2041,14 +2060,17 @@ function formatHeaderRow(sheet, numCols, bgColor) {
                 do {
                     const capabilities = hasPendingImages() || hasPendingMemoStyles()
                         ? await readCloud(url)
-                        : { imageSchema: cloudImageSchema, memoStyleSchema: cloudMemoSchema };
+                        : { imageSchema: cloudImageSchema, memoStyleSchema: cloudMemoSchema, memoRangeSchema: cloudMemoRangeSchema };
                     const revision = localRevision;
                     // An omitted image field keeps the sheet's current attachments. An empty array deletes them.
-                    const payload = mapItems(data, ({ images, imagesPending, memoStyle, memoStylePending, ...item }) => ({
-                        ...item,
-                        ...(capabilities.imageSchema === 1 && imagesPending ? { images } : {}),
-                        ...(capabilities.memoStyleSchema === 1 && memoStylePending ? { memoStyle } : {})
-                    }));
+                    const payload = mapItems(data, ({ images, imagesPending, memoStyle, memoStylePending, ...item }) => {
+                        if (capabilities.imageSchema === 1 && imagesPending) item.images = images;
+                        if (capabilities.memoStyleSchema === 1 && memoStylePending) {
+                            const { ranges, ...base } = normalizeMemoStyle(memoStyle, String(item.memo || '').length);
+                            item.memoStyle = capabilities.memoRangeSchema === 1 ? { ...base, ranges: ranges || [] } : base;
+                        }
+                        return item;
+                    });
                     const res = await fetch(url, {
                         method: 'POST', body: JSON.stringify(payload),
                         headers: { 'Content-Type': 'text/plain;charset=utf-8' }
@@ -2057,10 +2079,12 @@ function formatHeaderRow(sheet, numCols, bgColor) {
                     if (result.status !== 'success') throw Error(result.message || '저장 응답 오류');
                     cloudImageSchema = result.imageSchema === 1 ? 1 : 0;
                     cloudMemoSchema = result.memoStyleSchema === 1 ? 1 : 0;
+                    cloudMemoRangeSchema = result.memoRangeSchema === 1 ? 1 : 0;
                     if (revision === localRevision) {
                         const confirmed = withoutPendingFields(data,
                             capabilities.imageSchema === 1 && cloudImageSchema === 1,
-                            capabilities.memoStyleSchema === 1 && cloudMemoSchema === 1);
+                            capabilities.memoStyleSchema === 1 && cloudMemoSchema === 1,
+                            capabilities.memoRangeSchema === 1 && cloudMemoRangeSchema === 1);
                         storeSnapshot(confirmed, false);
                     }
                 } while (pendingCloudSave);
@@ -2086,7 +2110,7 @@ function formatHeaderRow(sheet, numCols, bgColor) {
                 }
                 mergeRemote(result);
                 const hasPendingDetails = (cloudImageSchema === 1 && hasPendingImages()) ||
-                    (cloudMemoSchema === 1 && hasPendingMemoStyles());
+                    (cloudMemoSchema === 1 && hasPendingMemoStyles(cloudMemoRangeSchema === 1));
                 if (hasPendingDetails && (isInteractive || gdConfig.autoSync !== false)) {
                     return await syncToGoogleDrive();
                 }
@@ -2209,14 +2233,16 @@ function formatHeaderRow(sheet, numCols, bgColor) {
             const previous = gdConfig;
             const previousSchema = cloudImageSchema;
             const previousMemoSchema = cloudMemoSchema;
+            const previousMemoRangeSchema = cloudMemoRangeSchema;
             gdConfig = { ...gdConfig, gasUrl: url, autoSync: document.getElementById('autoSyncCheck').checked, mode: 'gas' };
-            if (previous.gasUrl !== url) cloudImageSchema = cloudMemoSchema = 0;
+            if (previous.gasUrl !== url) cloudImageSchema = cloudMemoSchema = cloudMemoRangeSchema = 0;
             if (await (pendingCloudSave ? syncToGoogleDrive() : loadFromGoogleDrive(true, true))) {
                 closeDriveModal();
             } else {
                 gdConfig = previous;
                 cloudImageSchema = previousSchema;
                 cloudMemoSchema = previousMemoSchema;
+                cloudMemoRangeSchema = previousMemoRangeSchema;
                 alert('연결 또는 동기화에 실패했습니다. 배포 URL과 웹 앱 액세스 권한을 확인하세요.');
             }
         }
@@ -2228,7 +2254,7 @@ function formatHeaderRow(sheet, numCols, bgColor) {
             gdConfig.lastSync = '';
             gdConfig.mode = 'gas';
             localFileHandle = null;
-            cloudImageSchema = cloudMemoSchema = 0;
+            cloudImageSchema = cloudMemoSchema = cloudMemoRangeSchema = 0;
             saveGdConfig();
             document.getElementById('gasUrlInput').value = '';
             document.getElementById('fileSyncStatus').textContent = '연결된 로컬 구글 드라이브 파일 없음';
@@ -2258,7 +2284,7 @@ function formatHeaderRow(sheet, numCols, bgColor) {
                 const statusClass = ({'진행':'active', '완료':'done', '지연':'delayed', '중단':'stopped'})[status] || '';
                 return `<tr role="row" class="${row.complete ? 'is-complete' : ''}">
                     <td class="summary-project" role="cell" data-mobile-label="프로젝트">${esc(project?.name || '—')}</td>
-                    <td class="summary-content" role="cell" data-mobile-label="내용"><span>${row.type === 'task' ? '↳ ' : ''}${esc(item.name)}</span>${item.memo ? `<div class="summary-memo" style="${memoStyleCSS(item.memoStyle)}">${esc(item.memo)}</div>` : ''}</td>
+                    <td class="summary-content" role="cell" data-mobile-label="내용"><span>${row.type === 'task' ? '↳ ' : ''}${esc(item.name)}</span>${item.memo ? `<div class="summary-memo" style="${memoStyleCSS(item.memoStyle)}">${renderMemoText(String(item.memo), item.memoStyle)}</div>` : ''}</td>
                     <td role="cell" data-mobile-label="담당자">${esc(item.owner || '—')}</td>
                     <td class="summary-date" role="cell" data-mobile-label="시작일">${esc(row.range.start || '—')}</td>
                     <td class="summary-date" role="cell" data-mobile-label="완료일">${esc(row.range.end || '—')}</td>
@@ -2444,7 +2470,7 @@ function formatHeaderRow(sheet, numCols, bgColor) {
                     <dt>계획 진행률</dt><dd>${progress(item.start, item.end)}%</dd>
                 </dl>
                 ${item.memo ? `<div class="gantt-tooltip-memo"><strong>메모</strong>
-                    <div style="${memoStyleCSS(item.memoStyle)}">${esc(item.memo)}</div></div>` : ''}`;
+                    <div style="${memoStyleCSS(item.memoStyle)}">${renderMemoText(String(item.memo), item.memoStyle)}</div></div>` : ''}`;
             tooltipPointerX = pointerX;
             ganttTooltip.hidden = false;
             ganttTooltip.scrollTop = 0;
@@ -2510,12 +2536,8 @@ function formatHeaderRow(sheet, numCols, bgColor) {
             document.getElementById('deleteBtn').hidden = !id;
 
             let now = iso(new Date());
-            for (let k of ['name', 'owner', 'memo']) document.getElementById(k).value = item?.[k] || '';
-            const memoStyle = normalizeMemoStyle(item?.memoStyle);
-            document.getElementById('memoSize').value = memoStyle.size;
-            document.getElementById('memoBold').setAttribute('aria-pressed', memoStyle.bold);
-            document.getElementById('memoColor').value = memoStyle.color;
-            applyMemoStyle();
+            for (const k of ['name', 'owner']) document.getElementById(k).value = item?.[k] || '';
+            memoEditor.load(String(item?.memo || ''), item?.memoStyle);
             document.getElementById('start').value = item?.start || now;
             document.getElementById('end').value = item?.end || now;
             document.getElementById('status').value = item?.status || '대기';
@@ -2666,6 +2688,11 @@ function formatHeaderRow(sheet, numCols, bgColor) {
                 alert('종료일은 시작일보다 빠를 수 없습니다.');
                 return;
             }
+            const { memo, memoStyle } = memoEditor.save();
+            if (memo.length > 2000) {
+                alert('메모는 최대 2,000자까지 입력할 수 있습니다.');
+                return;
+            }
 
             const key = formType === 'project' ? 'projects' : 'tasks';
             const collection = [...data[key]];
@@ -2678,7 +2705,7 @@ function formatHeaderRow(sheet, numCols, bgColor) {
                 owner,
                 start,
                 end,
-                memo: document.getElementById('memo').value.trimEnd(),
+                memo,
                 status: document.getElementById('status').value
             };
 
@@ -2691,7 +2718,6 @@ function formatHeaderRow(sheet, numCols, bgColor) {
                 }
             }
 
-            const memoStyle = readMemoStyle();
             if (!sameMemoStyle(previous?.memoStyle, memoStyle) || previous?.memoStylePending) {
                 item.memoStyle = memoStyle;
                 item.memoStylePending = true;
@@ -2885,7 +2911,7 @@ function formatHeaderRow(sheet, numCols, bgColor) {
                             return items.map(({ images, imagesPending, memoStyle, memoStylePending, ...item }) => {
                                 const prior = currentById.get(item.id);
                                 if (memoStyle !== undefined || prior?.memoStyle !== undefined) {
-                                    item.memoStyle = normalizeMemoStyle(memoStyle);
+                                    item.memoStyle = normalizeMemoStyle(memoStyle, String(item.memo || '').length);
                                     item.memoStylePending = true;
                                 }
                                 if (images?.length || prior?.images?.length || prior?.imagesPending) {
@@ -2927,15 +2953,8 @@ function formatHeaderRow(sheet, numCols, bgColor) {
         document.getElementById('addProjectBtn').addEventListener('click', () => openForm('project'));
         document.getElementById('addTaskBtn').addEventListener('click', () => openForm('task'));
         document.getElementById('gasCodeText').value = GAS_TEMPLATE_CODE;
-        document.getElementById('memoSize').addEventListener('input', applyMemoStyle);
-        document.getElementById('memoColor').addEventListener('change', applyMemoStyle);
-        document.getElementById('memoBold').addEventListener('click', toggleMemoBold);
-        document.getElementById('memo').addEventListener('keydown', event => {
-            if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey ||
-                event.key.toLowerCase() !== 'b' || event.isComposing) return;
-            event.preventDefault();
-            if (!event.repeat) toggleMemoBold();
-        });
+        const memoEditor = createMemoEditor(document.getElementById('memo'), document.getElementById('memoSize'),
+            document.getElementById('memoBold'), document.getElementById('memoColor'));
         const summarySearch = document.getElementById('summarySearch');
         for (const field of [searchInput, summarySearch]) {
             field.addEventListener('input', () => {
