@@ -13,7 +13,7 @@ hellosub_Domain
 4. 자료실의 **연결 설정**에 클라이언트 ID를 입력합니다. 같은 배포 사이트의 모든 사용자에게 기본 ID를 제공하려면 [documents/index.html](documents/index.html)의 `google-drive-client-id` 메타 태그에 공개 클라이언트 ID를 넣어 배포합니다.
 5. **Google Drive 연결**을 누르고 [보관 폴더](https://drive.google.com/drive/folders/0AHvVUliaKZBmUk9PVA)에 접근 가능한 Google 계정으로 로그인합니다. 파일을 추가하려면 해당 폴더에 파일을 추가할 권한이 필요합니다.
 
-기존 공유 파일을 표시하고 같은 폴더에 업로드하기 위해 Google Drive 전체 OAuth 범위를 요청합니다. Google의 앱 유형과 사용자 대상에 따라 해당 범위의 심사나 조직 관리자 승인이 필요할 수 있습니다. 액세스 토큰은 탭 메모리에만 보관됩니다. 아직 OAuth 설정을 하지 않았다면 **Drive 폴더 열기**를 통해 Google Drive에서 직접 파일을 관리할 수 있습니다.
+기존 공유 파일을 표시하고 같은 폴더에 업로드하기 위해 Google Drive 전체 OAuth 범위를 요청합니다. Google의 앱 유형과 사용자 대상에 따라 해당 범위의 심사나 조직 관리자 승인이 필요할 수 있습니다. 같은 브라우저에서는 저장된 액세스 토큰이 유효한 동안 연결을 자동으로 복원합니다. **연결 종료**를 선택하면 저장된 연결이 삭제됩니다. 토큰이 만료되면 Google Drive에 다시 연결해야 합니다. 아직 OAuth 설정을 하지 않았다면 **Drive 폴더 열기**를 통해 Google Drive에서 직접 파일을 관리할 수 있습니다.
 
 ### 로컬 실행
 
