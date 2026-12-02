@@ -932,6 +932,7 @@
             <a href="#summary">진행 요약</a>
             <a href="#data">데이터 관리</a>
             <a href="#analyzer">분석기</a>
+            <a href="./documents/" target="_blank" rel="noopener">자료관리</a>
         </nav>
         <div class="header-right">
             <div class="view-switch" role="group" aria-label="화면 모드">
@@ -1216,7 +1217,7 @@
 
     <script>
         (() => {
-            const links = [...document.querySelectorAll('.site-nav a')];
+            const links = [...document.querySelectorAll('.site-nav a[href^="#"]')];
             const sections = document.querySelectorAll('main > [data-views]');
             function showView() {
                 const active = links.find(link => link.hash === location.hash) || links[0];
