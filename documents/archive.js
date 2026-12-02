@@ -1,7 +1,7 @@
 import { canDownload, driveLink, DRIVE_SCOPE, FOLDER_MIME, openDrive } from './drive.js';
 
 const settingsKey = 'hellosub.documents.oauthClientId';
-const categories = ['회사소개', '매뉴얼', '계약/서식', '정책/규정', '기타'];
+const categories = ['매뉴얼', '서식', '규정', '기타'];
 const pageSize = 6;
 const dateFormat = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium' });
 const byId = id => document.getElementById(id);
@@ -40,6 +40,8 @@ function message(element, text, isError = false) {
 
 function categoryOf(file) {
     const value = file.properties?.hellosubCategory;
+    if (value === '계약/서식') return '서식';
+    if (value === '정책/규정') return '규정';
     return categories.includes(value) ? value : '기타';
 }
 
