@@ -761,6 +761,32 @@
         .is-complete .summary-memo { color: #555; }
         .is-complete .progress-chip { background: #e2e2e2; color: #454545; }
 
+        .cell.sticky.is-recent {
+            background: #edf7ff;
+            box-shadow: inset 3px 0 #0876a6;
+        }
+        .bar.is-recent {
+            outline: 2px solid #0876a6;
+            outline-offset: 1px;
+        }
+        .recent-change-tag {
+            display: inline-block;
+            margin-inline-start: 6px;
+            padding: 1px 5px;
+            border: 1px solid #b4d9f0;
+            border-radius: 4px;
+            background: #dff1fc;
+            color: #115478;
+            font-size: 10px;
+            font-weight: 700;
+            vertical-align: 1px;
+            white-space: nowrap;
+        }
+        @media (prefers-reduced-motion: no-preference) {
+            .cell.sticky.is-recent-flash { animation: recent-row-highlight 850ms ease-out; }
+            @keyframes recent-row-highlight { from { background: #bee9fb; } }
+        }
+
         .attachment-field { margin-top: 14px; padding: 12px; border: 1px solid #dce4f0; border-radius: 10px; }
         .attachment-heading { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
         .attachment-heading label { margin-right: auto; }
@@ -983,7 +1009,7 @@
                 <input class="search" id="search" aria-label="간트차트 검색" placeholder="프로젝트 / 업무 / 담당자 검색">
             </div>
             <div class="gantt" id="gantt"></div>
-            <p class="chart-note">오늘 · 막대를 눌러 수정 · 진행률은 시작일과 완료일 기준</p>
+            <p class="chart-note">오늘 · 막대를 눌러 수정 · 진행률은 시작일과 완료일 기준 · 변경 표시는 24시간 유지</p>
         </section>
 
         <section class="board summary" data-views="summary" hidden aria-labelledby="summaryTitle">
@@ -1277,6 +1303,8 @@
 
         const KEY = 'ys-project-dashboard-v1';
         const DIRTY_KEY = KEY + '-pending-sync';
+        const RECENT_CHANGES_KEY = KEY + '-recent-changes';
+        const RECENT_CHANGE_MS = 24 * 60 * 60 * 1000;
         const GD_CONFIG_KEY = 'ys-project-dashboard-gd-config';
         const VERSION = '1.3.2';
         const palette = ['#4777ed', '#e8a33e', '#18a58c', '#a46bd5', '#dc6483', '#55889e', '#8eac40'];
@@ -1293,7 +1321,11 @@
         const MAX_ORIGINAL_BYTES = 10 * 1024 * 1024;
 
         let pendingCloudSave = false;
+        let hasDashboardSnapshot = false;
         let data = load();
+        const recentChanges = loadRecentChanges();
+        const freshChanges = new Set();
+        let recentChangeTimer;
         let editing = null;
         let attachmentDraft = null;
         let formType = 'project';
@@ -1698,12 +1730,73 @@ function formatHeaderRow(sheet, numCols, bgColor) {
                     const { pendingCloudSave: pending, ...snapshot } = stored;
                     validateAttachments(snapshot);
                     pendingCloudSave = pending ?? (localStorage.getItem(DIRTY_KEY) === 'true');
+                    hasDashboardSnapshot = true;
                     return { ...snapshot, version: VERSION };
                 }
             } catch {
                 // Storage may be blocked for local files or private browsing.
             }
             return { version: VERSION, projects: [], tasks: [] };
+        }
+
+        function loadRecentChanges() {
+            try {
+                const entries = JSON.parse(localStorage.getItem(RECENT_CHANGES_KEY));
+                const cutoff = Date.now() - RECENT_CHANGE_MS;
+                if (Array.isArray(entries)) {
+                    return new Map(entries.filter(entry => Array.isArray(entry) &&
+                        typeof entry[0] === 'string' && Number.isFinite(entry[1]?.at) &&
+                        entry[1].at > cutoff && ['added', 'updated'].includes(entry[1].kind)));
+                }
+            } catch { /* 표시 정보는 저장 공간을 사용할 수 없어도 동작합니다. */ }
+            return new Map();
+        }
+
+        function changeKey(type, id) {
+            return type + ':' + id;
+        }
+
+        function scheduleItemChanged(previous, item) {
+            const text = value => String(value ?? '');
+            const beforeImages = previous.images || [];
+            const afterImages = item.images || [];
+            return ['name', 'owner', 'memo', 'projectId'].some(field => text(previous[field]) !== text(item[field])) ||
+                (previous.status || '대기') !== (item.status || '대기') ||
+                text(previous.color || palette[0]).toLowerCase() !== text(item.color || palette[0]).toLowerCase() ||
+                ['start', 'end'].some(field => cleanDate(previous[field]) !== cleanDate(item[field])) ||
+                beforeImages.length !== afterImages.length ||
+                beforeImages.some((image, i) => image.name !== afterImages[i].name || image.dataUrl !== afterImages[i].dataUrl);
+        }
+
+        function recordRecentChanges(previous, snapshot) {
+            const at = Date.now();
+            const retained = new Set();
+            let changed = false;
+            for (const [type, collection] of [['project', 'projects'], ['task', 'tasks']]) {
+                const before = new Map(previous[collection].map(item => [String(item.id), item]));
+                for (const item of snapshot[collection]) {
+                    const key = changeKey(type, item.id);
+                    const prior = before.get(String(item.id));
+                    retained.add(key);
+                    if (!prior || scheduleItemChanged(prior, item)) {
+                        recentChanges.set(key, { at, kind: prior ? 'updated' : 'added' });
+                        freshChanges.add(key);
+                        changed = true;
+                    }
+                }
+            }
+            for (const [key, mark] of recentChanges) {
+                if (!retained.has(key) || mark.at <= at - RECENT_CHANGE_MS) {
+                    recentChanges.delete(key);
+                    freshChanges.delete(key);
+                    changed = true;
+                }
+            }
+            if (changed) {
+                try {
+                    localStorage.setItem(RECENT_CHANGES_KEY, JSON.stringify([...recentChanges]));
+                } catch { /* 화면에는 현재 변경 표시가 유지됩니다. */ }
+            }
         }
 
         function loadGdConfig() {
@@ -1738,15 +1831,18 @@ function formatHeaderRow(sheet, numCols, bgColor) {
         // -------------------------------------------------------------
         // 핵심 데이터 저장 (로컬 + 구글 드라이브 자동 동기화)
         // -------------------------------------------------------------
-        function storeSnapshot(snapshot, pending) {
+        function storeSnapshot(snapshot, pending, trackChanges = false) {
             localStorage.setItem(KEY, JSON.stringify({ ...snapshot, pendingCloudSave: pending }));
+            const previous = data;
             data = snapshot;
             pendingCloudSave = pending;
+            hasDashboardSnapshot = true;
+            if (trackChanges) recordRecentChanges(previous, snapshot);
         }
 
         function persist(next) {
             validateAttachments(next);
-            storeSnapshot({ ...next, version: VERSION, updatedAt: new Date().toISOString() }, true);
+            storeSnapshot({ ...next, version: VERSION, updatedAt: new Date().toISOString() }, true, true);
             localRevision++;
             if (gdConfig.autoSync !== false) {
                 if (gdConfig.mode === 'file') syncToLocalDriveFile();
@@ -1795,7 +1891,7 @@ function formatHeaderRow(sheet, numCols, bgColor) {
                     tasks: merge(data.tasks, remote.tasks)
                 };
                 validateAttachments(next);
-                storeSnapshot(next, false);
+                storeSnapshot(next, false, hasDashboardSnapshot);
                 render();
             }
             cloudImageSchema = schema;
@@ -2055,6 +2151,21 @@ function formatHeaderRow(sheet, numCols, bgColor) {
             const q = searchInput.value.trim().toLowerCase();
             const n = Number(document.getElementById('range').value);
             const today = iso(new Date());
+            const now = Date.now();
+            const cutoff = now - RECENT_CHANGE_MS;
+            const findChange = (type, id) => {
+                const key = changeKey(type, id);
+                const mark = recentChanges.get(key);
+                if (mark?.at > cutoff) return { ...mark, fresh: freshChanges.has(key) };
+            };
+            clearTimeout(recentChangeTimer);
+            let nextExpiry = Infinity;
+            for (const mark of recentChanges.values()) {
+                if (mark.at > cutoff) nextExpiry = Math.min(nextExpiry, mark.at + RECENT_CHANGE_MS);
+            }
+            if (Number.isFinite(nextExpiry)) {
+                recentChangeTimer = setTimeout(render, Math.min(nextExpiry - now, RECENT_CHANGE_MS));
+            }
 
             let projects = data.projects.filter(p =>
                 [p.name, p.owner, ...data.tasks.filter(t => t.projectId === p.id).flatMap(t => [t.name, t.owner])]
@@ -2079,9 +2190,16 @@ function formatHeaderRow(sheet, numCols, bgColor) {
                     (!q || [p.name, p.owner, t.name, t.owner].some(x => String(x).toLowerCase().includes(q))));
                 const id = String(p.id);
                 const expanded = !(q ? collapsedSearchProjects.has(id) : isProjectCollapsed(id));
+                let childChange;
+                if (!expanded) {
+                    for (const task of tasks) {
+                        const mark = findChange('task', task.id);
+                        if (mark && (!childChange || mark.at > childChange.at)) childChange = mark;
+                    }
+                }
                 rows.push({
                     type: 'project', item: p, range: projectDates(p), projectColor,
-                    complete: p.status === '완료', hasTasks: tasks.length > 0, expanded
+                    complete: p.status === '완료', hasTasks: tasks.length > 0, expanded, childChange
                 });
                 if (!expanded) continue;
                 for (const t of tasks) {
@@ -2094,6 +2212,7 @@ function formatHeaderRow(sheet, numCols, bgColor) {
             if (!rows.length) {
                 const message = q ? '검색 결과가 없습니다.' : '등록된 프로젝트가 없습니다. 업무 대시보드에서 "+ 프로젝트 등록" 버튼으로 시작하세요.';
                 document.getElementById('gantt').innerHTML = `<div class="empty">${message}</div>`;
+                freshChanges.clear();
                 return;
             }
 
@@ -2112,16 +2231,21 @@ function formatHeaderRow(sheet, numCols, bgColor) {
                 let p = r.item;
                 const color = r.complete ? COMPLETE_COLOR : r.projectColor;
                 const completedClass = r.complete ? 'is-complete' : '';
+                const itemChange = findChange(r.type, p.id);
+                const change = itemChange || r.childChange;
+                const recentClass = change ? `is-recent${change.fresh ? ' is-recent-flash' : ''}` : '';
+                const changeLabel = itemChange ? (itemChange.kind === 'added' ? '새 항목' : '최근 수정') : '하위 변경';
+                const changeTag = change ? ` <span class="recent-change-tag" title="${esc(new Date(change.at).toLocaleString('ko-KR'))}">${changeLabel}</span>` : '';
                 const marker = r.hasTasks
                     ? `<button type="button" class="project-toggle" data-toggle-project="${esc(p.id)}"
                         aria-expanded="${r.expanded}" aria-label="${esc(p.name)} 하위 업무"
                         title="하위 업무 ${r.expanded ? '접기' : '펼치기'}">${r.expanded ? '−' : '+'}</button>`
                     : `<span class="${r.type === 'project' ? 'project-marker' : ''}" style="color:${color}" aria-hidden="true">●</span>`;
                 const editAttributes = `data-edit-type="${r.type}" data-edit-id="${esc(p.id)}"`;
-                html += `<div class="cell sticky ${r.type === 'project' ? 'project' : 'taskname'} ${completedClass}">
+                html += `<div class="cell sticky ${r.type === 'project' ? 'project' : 'taskname'} ${completedClass} ${recentClass}">
       <div class="rowlabel">
         ${marker}
-        <span class="name" style="${r.type === 'project' || r.complete ? 'color:' + color : ''}" title="${esc(p.name)}">${r.type === 'task' ? '↳ ' : ''}${esc(p.name)}</span>
+        <span class="name" style="${r.type === 'project' || r.complete ? 'color:' + color : ''}" title="${esc(p.name)}">${r.type === 'task' ? '↳ ' : ''}${esc(p.name)}${changeTag}</span>
         <span class="progress-chip" title="일정 기준 자동 진행률">${progress(p.start, p.end)}%</span>
         <button type="button" title="수정" ${editAttributes}>수정</button>
       </div>
@@ -2144,13 +2268,14 @@ function formatHeaderRow(sheet, numCols, bgColor) {
                     html += `<div class="cell barcell ${completedClass} ${isToday ? 'today' : ''} ${isWeekend ? 'weekend' : ''}">`;
                     if (isVisible && i === startIndex && barWidth > 0) {
                         let barClass = r.type === 'project' ? 'bar bar-project' : 'bar';
-                        html += `<div class="${barClass} ${completedClass}" ${editAttributes} title="${esc(p.name)} | ${esc(r.range.start)} ~ ${esc(r.range.end)} | ${esc(p.owner)} | ${esc(p.status || '대기')} | 계획 진행률 ${progress(p.start, p.end)}% | ${esc(p.memo)}" style="background:${color};width:${barWidth}px;">${esc(p.name)} · ${progress(p.start, p.end)}%</div>`;
+                        html += `<div class="${barClass} ${completedClass} ${itemChange ? 'is-recent' : ''}" ${editAttributes} title="${esc(p.name)} | ${esc(r.range.start)} ~ ${esc(r.range.end)} | ${esc(p.owner)} | ${esc(p.status || '대기')} | 계획 진행률 ${progress(p.start, p.end)}% | ${esc(p.memo)}" style="background:${color};width:${barWidth}px;">${esc(p.name)} · ${progress(p.start, p.end)}%</div>`;
                     }
                     html += '</div>';
                 }
             }
             html += '</div>';
             document.getElementById('gantt').innerHTML = html;
+            freshChanges.clear();
         }
 
         function move(k) {
@@ -2421,7 +2546,7 @@ function formatHeaderRow(sheet, numCols, bgColor) {
                 ctx.fillText('현재 화면 기준 · ' + iso(new Date()) + ' · 만든사람 YOUNGSUB JI', 12, height + 63);
                 ctx.save(); ctx.beginPath(); ctx.rect(0, 38, width, height); ctx.clip();
                 const rectOf = el => { const r=el.getBoundingClientRect(); return {x:r.left-bounds.left,y:r.top-bounds.top+38,w:r.width,h:r.height}; };
-                function paintBox(el, text) {
+                function paintBox(el, text, pad = 8) {
                     const r=rectOf(el), style=getComputedStyle(el);
                     if(r.x+r.w<=0 || r.x>=width || r.y+r.h<=38 || r.y>=height+38) return;
                     ctx.save(); ctx.beginPath(); ctx.rect(r.x,r.y,r.w,r.h); ctx.clip();
@@ -2430,7 +2555,7 @@ function formatHeaderRow(sheet, numCols, bgColor) {
                     if(el.classList.contains('today')) {ctx.fillStyle='#f97316';ctx.fillRect(r.x,r.y,2,r.h);}
                     if(text) {
                         ctx.font=style.font; ctx.fillStyle=style.color; ctx.textBaseline='middle';
-                        const pad=8, max=r.w-pad*2;
+                        const max=r.w-pad*2;
                         let label=text;
                         if(ctx.measureText(label).width>max) {while(label.length && ctx.measureText(label+'…').width>max) label=label.slice(0,-1);label+='…';}
                         ctx.fillText(label,r.x+pad,r.y+r.h/2);
@@ -2476,6 +2601,8 @@ function formatHeaderRow(sheet, numCols, bgColor) {
                         }
                         if (lineRect) paintLine();
                     }
+                    const changeTag = el.querySelector('.recent-change-tag');
+                    if (changeTag) paintBox(changeTag, changeTag.textContent, 5);
                     if(chip) {const cr=rectOf(chip);ctx.font=getComputedStyle(chip).font;ctx.fillStyle='#64748b';ctx.fillText(chip.textContent,cr.x,cr.y+cr.h/2);}
                     ctx.restore();
                 });

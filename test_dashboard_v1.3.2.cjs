@@ -195,6 +195,9 @@ async function imageFixture(page, name, variant, type = 'image/png') {
   const thumbs = page => page.locator('#attachmentList li');
   const row = (page, name) => page.locator('#summaryBody tr').filter({ hasText: name });
   const bar = (page, id) => page.locator('.bar[data-edit-id="' + id + '"]');
+  const changeTag = (page, id) => page.locator('.sticky').filter({
+    has: page.locator('button[data-edit-id="' + id + '"]'),
+  }).locator('.recent-change-tag');
   const edit = (page, id) => page.locator('button[data-edit-id="' + id + '"]').click();
   const background = locator => locator.evaluate(el => getComputedStyle(el).backgroundColor);
   const stored = page => page.evaluate(() => JSON.parse(localStorage.getItem(KEY)));
@@ -216,6 +219,7 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     const page = await newPage();
     assert.ok(await page.locator('.hero').isVisible());
     assert.ok(await page.locator('#gantt').isVisible());
+    assert.equal(await page.locator('.recent-change-tag').count(), 0);
     assert.ok(await page.locator('.summary').isHidden());
     assert.ok(await page.locator('#syncNowBtn').isHidden());
     assert.equal(await page.locator('#analyzerFrame').getAttribute('src'), null);
@@ -283,6 +287,10 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     assert.equal(await page.locator('.dayhead').count(), 30);
     checks.push('검색, 빈 결과, 날짜 이동, 기간 설정 및 진행 요약');
 
+    await edit(page, 'handoff');
+    await save(page);
+    assert.equal(await changeTag(page, 'handoff').count(), 0);
+
     const first = await imageFixture(page, '현장 점검 결과.png', 1);
     const second = await imageFixture(page, '검증 체크리스트.jpg', 2, 'image/jpeg');
     const third = await imageFixture(page, '운영 기록.webp', 1, 'image/webp');
@@ -312,6 +320,8 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     assert.equal(await thumbs(page).count(), 2);
     await save(page);
     const newId = remote.projects.at(-1).id;
+    assert.equal(await changeTag(page, newId).innerText(), '새 항목');
+    assert.equal(await bar(page, newId).evaluate(el => getComputedStyle(el).outlineStyle), 'solid');
     assert.equal(remote.projects.at(-1).images, undefined);
     assert.equal((await stored(page)).projects.at(-1).images.length, 2);
     assert.match(await page.locator('#cloudStatusText').innerText(), /첨부는 브라우저/);
@@ -341,6 +351,7 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     assert.equal(await background(bar(page, taskId)), 'rgb(71, 119, 237)');
     await page.reload();
     await idle(page);
+    assert.equal(await changeTag(page, taskId).innerText(), '최근 수정');
     assert.equal((await stored(page)).projects.at(-1).images.length, 2);
     await edit(page, taskId);
     assert.equal(await thumbs(page).count(), 1);
@@ -369,9 +380,17 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     assert.deepEqual(gas.get().data.projects.at(-1).images[0], originalPhoto);
     const oldWriter = structuredClone(remote);
     oldWriter.projects[0].name = '시트에서 갱신된 프로젝트';
+    oldWriter.tasks.find(item => item.id === 'flow').memo = '시트에서 일정 확인';
     assert.equal(gas.post(oldWriter).status, 'success');
     assert.equal(gas.get().data.projects.at(-1).images.length, 2);
+    const releaseToggle = page.locator('[data-toggle-project="release"]');
+    await releaseToggle.click();
     await page.evaluate(() => periodicSync());
+    assert.equal(await changeTag(page, 'pilot').innerText(), '최근 수정');
+    assert.equal(await changeTag(page, 'release').innerText(), '하위 변경');
+    await releaseToggle.click();
+    assert.equal(await changeTag(page, 'flow').innerText(), '최근 수정');
+    assert.equal(await changeTag(page, 'release').count(), 0);
     assert.match(await page.locator('#summaryBody').innerText(), /시트에서 갱신된 프로젝트/);
     checks.push('포함된 Apps Script로 이전 시트 읽기, 이미지 이전·다른 브라우저 조회, 구버전 쓰기 호환 및 주기 동기화');
 
@@ -515,6 +534,11 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     assert.equal((await stored(page)).projects[0].images.length, 1);
     assert.match(await page.locator('#cloudStatusText').innerText(), /로컬 드라이브 파일 연결 필요/);
     checks.push('오프라인 브라우저 저장 및 연결된 JSON 파일에 첨부 이미지 기록');
+    assert.equal(await changeTag(page, 'pilot').innerText(), '최근 수정');
+    await page.clock.setFixedTime(new Date(fixedDate.getTime() + 24 * 60 * 60 * 1000));
+    await page.getByRole('button', { name: '오늘', exact: true }).click();
+    assert.equal(await page.locator('.recent-change-tag').count(), 0);
+    checks.push('간트차트 신규·수정 표시, 변경 없는 저장, 새로고침, 접힌 하위 변경 및 24시간 만료');
     assert.deepEqual(failures, []);
     checks.push('오프라인 재열기 및 브라우저 JavaScript 오류 없음');
     console.log(checks.map(check => 'PASS ' + check).join('\n'));
