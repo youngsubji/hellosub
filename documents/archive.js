@@ -1,6 +1,8 @@
 import { canDownload, driveLink, DRIVE_SCOPE, FOLDER_MIME, openDrive } from './drive.js';
 
 const settingsKey = 'hellosub.documents.oauthClientId';
+const sessionKey = 'hellosub.documents.driveSession';
+const expiredMessage = 'Google Drive 세션이 만료되었습니다. 다시 연결하세요.';
 const categories = ['매뉴얼', '서식', '규정', '기타'];
 const pageSize = 6;
 const dateFormat = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium' });
@@ -23,6 +25,7 @@ try {
 } catch { /* The ID can still be set for this tab. */ }
 
 let drive;
+let activeSession;
 let folder;
 let files = [];
 let category = '';
@@ -181,8 +184,42 @@ function updateControls() {
     for (const button of ui.files.querySelectorAll('[data-download]')) button.disabled = busy;
 }
 
-function resetConnection() {
+function readSession() {
+    try {
+        const raw = localStorage.getItem(sessionKey);
+        if (!raw) return;
+        const session = JSON.parse(raw);
+        if (session?.clientId === clientId && typeof session.accessToken === 'string' &&
+            session.accessToken && Number.isFinite(session.expiresAt) && session.expiresAt > Date.now()) {
+            return session;
+        }
+        localStorage.removeItem(sessionKey);
+    } catch { /* Browser storage can be unavailable. */ }
+}
+
+function startConnection(session) {
+    drive = openDrive(session.accessToken);
+    activeSession = session;
+    if (session.expiresAt) {
+        sessionTimer = setTimeout(() => expireConnection(), session.expiresAt - Date.now());
+    }
+}
+
+function expireConnection() {
+    resetConnection(true);
+    message(ui.status, expiredMessage, true);
+}
+
+function resetConnection(forgetSession = false) {
+    if (forgetSession && activeSession) {
+        try {
+            if (localStorage.getItem(sessionKey) === JSON.stringify(activeSession)) {
+                localStorage.removeItem(sessionKey);
+            }
+        } catch { /* The tab can still clear its in-memory connection. */ }
+    }
     clearTimeout(sessionTimer);
+    activeSession = undefined;
     drive = undefined;
     folder = undefined;
     files = [];
@@ -192,10 +229,7 @@ function resetConnection() {
 }
 
 function reportError(error, target = ui.status) {
-    if (error.status === 401 && drive) {
-        resetConnection();
-        message(ui.status, 'Google Drive 세션이 만료되었습니다. 다시 연결하세요.', true);
-    }
+    if (error.status === 401 && drive) expireConnection();
     message(target, error.message || '요청에 실패했습니다.', true);
 }
 
@@ -215,12 +249,13 @@ async function loadFiles() {
 }
 
 async function refreshFiles() {
+    const connection = drive;
     busy = true;
     updateControls();
     try {
         await loadFiles();
     } catch (error) {
-        reportError(error);
+        if (drive === connection) reportError(error);
     } finally {
         busy = false;
         updateControls();
@@ -255,7 +290,7 @@ function showSettings() {
 
 async function connect() {
     if (drive) {
-        resetConnection();
+        resetConnection(true);
         message(ui.status, 'Google Drive 연결을 종료했습니다.');
         return;
     }
@@ -263,6 +298,7 @@ async function connect() {
         showSettings();
         return;
     }
+    const requestedClientId = clientId;
     busy = true;
     updateControls();
     try {
@@ -270,7 +306,7 @@ async function connect() {
         const oauth = window.google.accounts.oauth2;
         const response = await new Promise((resolve, reject) => {
             oauth.initTokenClient({
-                client_id: clientId,
+                client_id: requestedClientId,
                 scope: DRIVE_SCOPE,
                 include_granted_scopes: false,
                 callback: resolve,
@@ -279,18 +315,25 @@ async function connect() {
                     : 'Google 로그인 창을 열지 못했습니다. 팝업 허용 설정을 확인하세요.')),
             }).requestAccessToken({ prompt: 'select_account' });
         });
+        if (clientId !== requestedClientId) {
+            throw new Error('Google Drive 연결 설정이 변경되었습니다. 다시 연결하세요.');
+        }
         if (!response.access_token || !oauth.hasGrantedAllScopes(response, DRIVE_SCOPE)) {
             throw new Error('Google Drive 권한이 승인되지 않았습니다. 계정 연결과 OAuth 설정을 확인하세요.');
         }
-        drive = openDrive(response.access_token);
-        const lifetime = Number(response.expires_in);
-        if (Number.isFinite(lifetime) && lifetime > 0) {
-            sessionTimer = setTimeout(() => {
-                resetConnection();
-                message(ui.status, 'Google Drive 세션이 만료되었습니다. 다시 연결하세요.', true);
-            }, lifetime * 1000);
-        }
+        const lifetime = Number(response.expires_in) * 1000;
+        const session = {
+            clientId: requestedClientId,
+            accessToken: response.access_token,
+            expiresAt: Number.isFinite(lifetime) && lifetime > 0 ? Date.now() + lifetime : 0,
+        };
+        startConnection(session);
         await loadFiles();
+        if (activeSession === session && session.expiresAt > Date.now()) {
+            try {
+                localStorage.setItem(sessionKey, JSON.stringify(session));
+            } catch { /* The session still works in this tab. */ }
+        }
     } catch (error) {
         resetConnection();
         reportError(error);
@@ -327,6 +370,7 @@ async function downloadFiles(items, status = ui.status) {
             message(status, '다운로드 중 · ' + file.name);
             try {
                 const { blob, name } = await connection.download(file);
+                if (drive !== connection) return;
                 const url = URL.createObjectURL(blob);
                 const link = element('a');
                 link.href = url;
@@ -338,6 +382,7 @@ async function downloadFiles(items, status = ui.status) {
                 completed += 1;
                 selected.delete(file.id);
             } catch (error) {
+                if (drive !== connection) return;
                 failure = error;
                 if (error.status === 401) break;
             }
@@ -371,14 +416,13 @@ async function uploadFile(event) {
     try {
         const saved = await connection.upload(file, ui['upload-category'].value, ui['upload-description'].value.trim());
         ui['upload-dialog'].close();
-        if (drive === connection) {
-            files = [...files.filter(item => item.id !== saved.id), saved];
-            page = 1;
-            render();
-        }
+        if (drive !== connection) return;
+        files = [...files.filter(item => item.id !== saved.id), saved];
+        page = 1;
+        render();
         message(ui.status, 'Drive에 저장했습니다 · ' + saved.name);
     } catch (error) {
-        reportError(error, ui['upload-status']);
+        if (drive === connection) reportError(error, ui['upload-status']);
     } finally {
         busy = false;
         for (const control of controls) control.disabled = false;
@@ -411,7 +455,7 @@ ui.settings.addEventListener('click', showSettings);
 ui['settings-form'].addEventListener('submit', event => {
     event.preventDefault();
     const value = ui['client-id'].value.trim();
-    if (value !== clientId) resetConnection();
+    if (value !== clientId) resetConnection(true);
     clientId = value;
     ui['settings-dialog'].close();
     try {
@@ -444,5 +488,28 @@ ui['select-page'].addEventListener('change', event => {
 });
 ui['clear-selection'].addEventListener('click', () => { selected.clear(); renderSelection(); });
 ui['download-selection'].addEventListener('click', () => downloadFiles(files.filter(file => selected.has(file.id))));
-if (clientId) loadIdentity().catch(error => reportError(error));
+window.addEventListener('storage', event => {
+    if (event.storageArea !== localStorage) return;
+    if (event.key === null || event.key === settingsKey) {
+        clientId = event.newValue || defaults;
+    } else if (event.key !== sessionKey) {
+        return;
+    }
+    if (activeSession && (
+        activeSession.clientId !== clientId ||
+        localStorage.getItem(sessionKey) !== JSON.stringify(activeSession)
+    )) {
+        resetConnection();
+        message(ui.status, '다른 탭에서 Google Drive 연결이 변경되었습니다.');
+    }
+});
+
 render();
+if (clientId) {
+    const session = readSession();
+    if (session) {
+        startConnection(session);
+        refreshFiles();
+    }
+    loadIdentity().catch(() => { /* Connection attempts report SDK errors. */ });
+}
