@@ -1009,7 +1009,6 @@
             <a href="#data">데이터 관리</a>
             <a href="./Quality/index.html" target="_blank" rel="noopener">Quality Roadmap</a>
             <a href="#analyzer">분석기</a>
-            <a id="archiveLink" href="./documents/" target="_blank" rel="noopener">자료관리</a>
         </nav>
         <div class="header-right">
             <div class="view-switch" role="group" aria-label="화면 모드">
@@ -1308,10 +1307,6 @@
     </div>
 
 
-    <script type="module">
-        import { bindDashboardSession } from './documents/dashboard-session.js';
-        bindDashboardSession(document.getElementById('archiveLink'));
-    </script>
     <script>
         (() => {
             const links = [...document.querySelectorAll('.site-nav a[href^="#"]')];
