@@ -1,0 +1,37 @@
+body[data-portal-locked] {
+    display: grid;
+    place-items: center;
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding: 20px;
+    background: #ddd;
+    font-family: system-ui, "맑은 고딕", sans-serif;
+}
+body[data-portal-locked] > :not(.portal-login) { display: none !important; }
+.portal-login {
+    width: min(100%, 394px);
+    overflow: hidden;
+    border: 1px solid #c6c6c6;
+    border-radius: 24px;
+    background: #fff;
+    text-align: center;
+    color: #171717;
+}
+.portal-login[hidden] { display: none; }
+.portal-login-content { padding: 28px 28px 24px; }
+.portal-login h1 { margin: 0 0 21px; font-size: 26px; color: #171717; }
+.portal-login-button {
+    display: block;
+    border-radius: 9px;
+    padding: 11px 12px;
+    background: #191919;
+    color: #fff;
+    font-weight: 650;
+    text-decoration: none;
+}
+.portal-login-button:hover { background: #353535; }
+.portal-login-button[aria-disabled="true"] { opacity: .55; pointer-events: none; }
+.portal-login-support { padding: 21px 14px; background: #f0f0f0; font-size: 13px; color: #303030; }
+.portal-login-status { margin-top: 12px; font-size: 13px; color: #475569; }
+.portal-login-status:empty { display: none; }
+.portal-account-email { font-size: 12px; color: #475569; overflow-wrap: anywhere; }

@@ -1,0 +1,15 @@
+{
+  "name": "hellosub-private-dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test",
+    "apps-script:bundle": "node build-apps-script.js"
+  },
+  "dependencies": {
+    "google-auth-library": "11.3.4"
+  }
+}

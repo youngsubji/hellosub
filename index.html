@@ -664,72 +664,6 @@
             color: #7d889b;
         }
 
-        .foot {
-            margin-top: 16px;
-            font-size: 12px;
-            color: #64748b;
-            line-height: 1.6;
-            background: #fff;
-            padding: 12px 18px;
-            border-radius: 10px;
-            border: 1px solid #e2e8f0;
-        }
-
-        /* 연동 모달 전용 탭 & 스타일 */
-        .tabs {
-            display: flex;
-            gap: 6px;
-            margin-bottom: 16px;
-            border-bottom: 1px solid #e2e8f0;
-            padding-bottom: 8px;
-        }
-
-        .tab-btn {
-            border: 0;
-            background: none;
-            padding: 8px 14px;
-            border-radius: 6px;
-            font-weight: 600;
-            color: #64748b;
-        }
-
-        .tab-btn.active {
-            background: #eff6ff;
-            color: #2563eb;
-        }
-
-        .guide-box {
-            background: #f8fafc;
-            border: 1px solid #e2e8f0;
-            border-radius: 10px;
-            padding: 14px 16px;
-            margin-bottom: 14px;
-            font-size: 13px;
-            line-height: 1.6;
-        }
-
-        .guide-box ol {
-            margin: 6px 0 0;
-            padding-left: 20px;
-        }
-
-        .guide-box li {
-            margin-bottom: 4px;
-        }
-
-        .code-preview {
-            background: #1e293b;
-            color: #e2e8f0;
-            border-radius: 8px;
-            padding: 12px;
-            font-family: Consolas, monospace;
-            font-size: 12px;
-            max-height: 140px;
-            overflow: auto;
-            margin-top: 8px;
-            white-space: pre;
-        }
-
         /* 토스트 알림 */
         .toast {
             position: fixed;
@@ -870,7 +804,7 @@
         .header-right, .wrap, .board, .toolbar, .stats { min-width:0; }
         .header-right, .boardtop { flex-wrap:wrap; gap:8px; }
         .header-right > *, .toolbar > *, .boardtop > * { max-width:100%; min-width:0; }
-        .boardtop strong, .boardtop small, .cloud-badge, .guide-box, .field { overflow-wrap:anywhere; }
+        .boardtop strong, .boardtop small, .cloud-badge, .field { overflow-wrap:anywhere; }
         .cloud-badge .status-dot { flex:none; }
         .toolbar > :is(button, #range, #search) { min-height:40px; height:auto; }
         .toolbar > button { white-space:normal; }
@@ -879,8 +813,8 @@
         .gantt { overscroll-behavior-inline:contain; }
         .gantt-grid { --label-w: min(480px, max(0px, calc(100cqw - 2 * var(--day-w, 46px)))); }
         .dialog { max-width:100%; }
-        .dialog button, .tabs button { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
-        .dialog .actions, .tabs, #driveModal .dialog div[style*="display:flex"] { flex-wrap:wrap; }
+        .dialog button { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+        .dialog .actions { flex-wrap:wrap; }
         .fields { grid-template-columns:repeat(2,minmax(0,1fr)); }
         .field > * { min-width:0; max-width:100%; }
         .summary td { overflow-wrap:anywhere; }
@@ -997,9 +931,10 @@
             .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr)); }
         }
     </style>
+    <link rel="stylesheet" href="./portal.css">
 </head>
 
-<body>
+<body data-portal-locked>
 
     <header>
         <nav class="site-nav" aria-label="주 메뉴">
@@ -1009,16 +944,18 @@
             <a href="#data">데이터 관리</a>
             <a href="./Quality/index.html" target="_blank" rel="noopener">Quality Roadmap</a>
             <a href="#analyzer">분석기</a>
-            <a id="archiveLink" href="./documents/" target="_blank" rel="noopener">자료관리</a>
+            <a href="./documents/" target="_blank" rel="noopener">자료관리</a>
         </nav>
         <div class="header-right">
             <div class="view-switch" role="group" aria-label="화면 모드">
                 <button type="button" id="viewPcBtn" aria-pressed="false">PC</button>
                 <button type="button" id="viewMobileBtn" aria-pressed="false">모바일</button>
             </div>
-            <button type="button" id="cloudBadge" class="cloud-badge offline" onclick="openDriveModal()" title="구글 드라이브 설정">
-                <span class="status-dot"></span><span id="cloudStatusText">구글 드라이브 미연동</span>
+            <button type="button" id="cloudBadge" class="cloud-badge offline" onclick="manualSync()" title="Google Sheets 동기화">
+                <span class="status-dot"></span><span id="cloudStatusText">Google Sheets 확인 중</span>
             </button>
+            <span class="portal-account-email" data-portal-email></span>
+            <button type="button" data-portal-logout>로그아웃</button>
         </div>
     </header>
 
@@ -1081,9 +1018,8 @@
             <div class="utility-grid">
                 <section class="utility-card" aria-labelledby="driveCardTitle">
                     <h3 id="driveCardTitle">Google 드라이브</h3>
-                    <p>연결을 설정하거나 변경 사항을 즉시 동기화합니다.</p>
+                    <p>로그인 후 지정된 Google Sheets와 자동으로 동기화합니다.</p>
                     <div class="utility-actions">
-                        <button type="button" onclick="openDriveModal()">연동 설정</button>
                         <button type="button" id="syncNowBtn" onclick="manualSync()">지금 동기화</button>
                     </div>
                 </section>
@@ -1212,106 +1148,8 @@
         <img id="attachmentPreviewImage" alt="">
     </dialog>
 
-    <!-- 구글 드라이브 설정 모달 -->
-    <div class="modal" id="driveModal">
-        <div class="dialog">
-            <h2>
-                <span>구글 드라이브 연동 설정</span>
-                <button type="button" onclick="closeDriveModal()"
-                    style="border:0;background:none;font-size:18px;cursor:pointer">✕</button>
-            </h2>
-
-            <div class="tabs">
-                <button type="button" id="tabGasBtn" class="tab-btn active" onclick="switchDriveTab('gas')">방법 1. 구글 웹 앱
-                    연동 (추천 ⭐)</button>
-                <button type="button" id="tabFileBtn" class="tab-btn" onclick="switchDriveTab('file')">방법 2. PC 구글 드라이브
-                    파일 연결</button>
-            </div>
-
-            <!-- 탭 1: Google Apps Script 웹 앱 방식 -->
-            <div id="tabGasContent">
-                <div class="guide-box">
-                    <strong>구글 스프레드시트 실시간 동기화 설정 방법 (약 1분 소요):</strong>
-                    <ol>
-                        <li>연동할 Google 스프레드시트를 열고 주소의 <code>/d/</code>와 <code>/edit</code> 사이에 있는 스프레드시트 ID를 복사합니다.</li>
-                        <li>상단 메뉴 <strong>[확장 프로그램] -> [Apps Script]</strong>를 클릭합니다.</li>
-                        <li>아래 <strong>[배포용 스크립트 코드 복사]</strong> 버튼으로 코드를 붙여넣고, <code>SPREADSHEET_ID</code>의 빈 따옴표 안에 복사한 시트 ID를 입력한 뒤 저장합니다.</li>
-                        <li>기존 웹 앱은 <strong>[배포] → [배포 관리] → [수정] → [새 버전]</strong>으로 업데이트하면 같은 URL을 사용할 수 있습니다. 새로 연결할 때는 <strong>[새 배포] → [웹 앱]</strong>을 선택합니다.</li>
-                        <li>설정: 실행자 <code>[나]</code>, 액세스 권한 <code>[모든 사용자(Anyone)]</code> 필수 선택 후 <strong>[배포]</strong>
-                            클릭</li>
-                        <li>생성된 <strong>웹 앱 URL</strong>을 아래 입력창에 넣고 [연결 테스트 & 동기화]를 누르면 끝!</li>
-                    </ol>
-                    <p>이미지와 메모 서식을 Google Sheets에서 공유하려면 아래 최신 스크립트를 사용하세요. 첨부 이미지는 웹 앱의 기존 액세스 범위로 공유됩니다.</p>
-                    <div style="margin-top:10px;display:flex;gap:8px;align-items:center;">
-                        <button type="button" class="primary" style="padding:6px 12px;font-size:12px"
-                            onclick="copyGasCode()">📋 배포용 스크립트 코드 복사</button>
-                        <small id="copyNotice" style="color:#10b981;font-weight:600;display:none">클립보드에 복사되었습니다!</small>
-                    </div>
-                    <details id="gasCodeDetails" style="margin-top:8px">
-                        <summary>배포용 스크립트 직접 보기</summary>
-                        <textarea id="gasCodeText" rows="7" readonly aria-label="Google Apps Script 배포 코드" spellcheck="false"
-                            style="width:100%;margin-top:6px;font:12px monospace"></textarea>
-                    </details>
-                </div>
-
-                <div class="field wide" style="margin-bottom:12px;">
-                    <label>Google Apps Script 웹 앱 URL</label>
-                    <input id="gasUrlInput" placeholder="https://script.google.com/macros/s/.../exec"
-                        style="font-family:monospace;font-size:13px">
-                </div>
-
-                <div class="field wide" style="margin-bottom:16px;">
-                    <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:normal">
-                        <input type="checkbox" id="autoSyncCheck" checked style="width:auto">
-                        프로젝트 등록 / 수정 / 삭제 시 구글 드라이브에 실시간 자동 저장
-                    </label>
-                </div>
-
-                <div
-                    style="display:flex;justify-content:space-between;align-items:center;margin-top:20px;border-top:1px solid #eef2f6;padding-top:16px;">
-                    <button type="button" class="danger" onclick="disconnectDrive()">연동 해제</button>
-                    <div style="display:flex;gap:8px;">
-                        <button type="button" onclick="closeDriveModal()">닫기</button>
-                        <button type="button" class="success" onclick="testAndSaveGas()">연결 테스트 & 동기화</button>
-                    </div>
-                </div>
-            </div>
-
-            <!-- 탭 2: PC 구글 드라이브 로컬 파일 연결 방식 (File System API) -->
-            <div id="tabFileContent" style="display:none;">
-                <div class="guide-box">
-                    <strong>PC용 구글 드라이브(Google Drive for Desktop) 파일 직접 연결:</strong>
-                    <p style="margin:6px 0 0">
-                        PC에 구글 드라이브 앱이 설치되어 있다면(예: <code>G:\내 드라이브</code>), 구글 드라이브 내의 JSON 파일을 직접 선택하여 등록 시마다 자동 덮어쓰기
-                        저장할 수 있습니다.
-                    </p>
-                </div>
-
-                <div style="margin:16px 0;padding:16px;background:#f8fafc;border-radius:10px;border:1px solid #e2e8f0;">
-                    <div style="font-size:13px;font-weight:600;margin-bottom:8px">현재 연결된 파일 상태:</div>
-                    <div id="fileSyncStatus" style="font-size:13px;color:#64748b;font-family:monospace">연결된 로컬 구글 드라이브
-                        파일 없음</div>
-                </div>
-
-                <button type="button" class="primary" onclick="connectLocalDriveFile()">📁 구글 드라이브 폴더의 파일 선택 /
-                    생성</button>
-
-                <div
-                    style="display:flex;justify-content:flex-end;gap:8px;margin-top:24px;border-top:1px solid #eef2f6;padding-top:16px;">
-                    <button type="button" onclick="closeDriveModal()">닫기</button>
-                </div>
-            </div>
-            <div class="foot">
-                💡 <strong>안내</strong> 프로젝트와 하위 업무는 브라우저에 저장됩니다. 자동 동기화 설정 시 Google Sheets를 5분마다 확인하며, 편집 중에는 확인을 미룹니다. HTML을 새 경로에서 열 경우 이전 버전에서 내려받은 JSON 백업으로 브라우저 데이터를 옮길 수 있습니다.
-            </div>
-        </div>
-    </div>
-
-
-    <script type="module">
-        import { bindDashboardSession } from './documents/dashboard-session.js';
-        bindDashboardSession(document.getElementById('archiveLink'));
-    </script>
+    <script src="./site-config.js"></script>
+    <script src="./portal.js"></script>
     <script>
         (() => {
             const links = [...document.querySelectorAll('.site-nav a[href^="#"]')];
@@ -1327,11 +1165,12 @@
                     section.hidden = !section.dataset.views.split(' ').includes(view);
                 }
                 const frame = document.getElementById('analyzerFrame');
-                if (view === 'analyzer' && !frame.hasAttribute('src')) frame.src = './inspection/index.html';
+                if (view === 'analyzer' && !HelloSubPortal.isLocked() && !frame.hasAttribute('src')) frame.src = './inspection/index.html';
                 document.title = active.textContent.trim() + ' · 지영섭 업무 현황';
                 window.scrollTo(0, 0);
             }
             window.addEventListener('hashchange', showView);
+            window.addEventListener('hellosub:ready', showView);
             showView();
         })();
 
@@ -1370,10 +1209,8 @@
         'use strict';
 
         const KEY = 'ys-project-dashboard-v1';
-        const DIRTY_KEY = KEY + '-pending-sync';
         const RECENT_CHANGES_KEY = KEY + '-recent-changes';
         const RECENT_CHANGE_MS = 24 * 60 * 60 * 1000;
-        const GD_CONFIG_KEY = 'ys-project-dashboard-gd-config';
         const VERSION = '1.3.2';
         const palette = ['#4777ed', '#e8a33e', '#18a58c', '#a46bd5', '#dc6483', '#55889e', '#8eac40'];
         const COMPLETE_COLOR = '#626262';
@@ -1390,7 +1227,8 @@
 
         let pendingCloudSave = false;
         let hasDashboardSnapshot = false;
-        let data = load();
+        const emptyDashboard = () => ({ version: VERSION, projects: [], tasks: [] });
+        let data = emptyDashboard();
         const recentChanges = loadRecentChanges();
         const freshChanges = new Set();
         let recentChangeTimer;
@@ -1405,229 +1243,12 @@
         let viewStart = startOfDay(new Date());
         viewStart.setDate(viewStart.getDate() - 7);
 
-        // 구글 드라이브 연동 상태
-        let gdConfig = loadGdConfig();
-        let localFileHandle = null;
-        let localFileWrite = Promise.resolve();
-        let cloudImageSchema = 0;
-        let cloudMemoSchema = 0;
-        let cloudMemoRangeSchema = 0;
+        let remoteRevision;
         let isSyncing = false;
         let isLoading = false;
         let localRevision = 0;
+        let portalAuthorized = false;
 
-        // -------------------------------------------------------------
-        // 구글 앱스 스크립트 배포용 코드 원본
-        // -------------------------------------------------------------
-        const GAS_TEMPLATE_CODE = `const SPREADSHEET_ID = "";
-const SHEET_PROJECTS = "프로젝트";
-const SHEET_TASKS = "하위업무";
-
-function getSpreadsheet() {
-  if (!SPREADSHEET_ID) throw Error("Apps Script에 스프레드시트 ID를 설정하세요.");
-  return SpreadsheetApp.openById(SPREADSHEET_ID);
-}
-
-function formatDate(val) {
-  if (!val) return "";
-  if (val instanceof Date) {
-    return val.getFullYear() + "-" + String(val.getMonth() + 1).padStart(2, "0") + "-" + String(val.getDate()).padStart(2, "0");
-  }
-  var s = String(val).trim();
-  if (/^\\d{4}-\\d{2}-\\d{2}$/.test(s)) return s;
-  var d = new Date(s);
-  return !isNaN(d.getTime()) ? d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0") : s;
-}
-
-const VERSION = "${VERSION}";
-const MAX_ATTACHMENTS = ${MAX_ATTACHMENTS};
-const MAX_IMAGE_CHARS = ${MAX_IMAGE_CHARS};
-const MAX_TOTAL_IMAGE_CHARS = ${MAX_TOTAL_IMAGE_CHARS};
-const MAX_IMAGE_NAME = ${MAX_IMAGE_NAME};
-const IMAGE_HEADERS = ["첨부 이미지 1", "첨부 이미지 2", "첨부 이미지 3"];
-const MEMO_STYLE_HEADER = "메모 서식 (JSON)";
-const MEMO_COLORS = ["black", "blue", "red"];
-const PROJECT_HEADERS = ["프로젝트 ID", "프로젝트명", "담당자", "시작일", "종료일", "진행상태", "색상", "메모", "최종수정일시"];
-const TASK_HEADERS = ["업무 ID", "소속 프로젝트 ID", "업무명", "담당자", "시작일", "종료일", "진행상태", "메모", "최종수정일시"];
-
-${validAttachment.toString()}
-${normalizeMemoRanges.toString()}
-${normalizeMemoStyle.toString()}
-
-function readRows(sheet) {
-  if (!sheet) return [];
-  const lastRow = sheet.getLastRow();
-  if (lastRow < 2) return [];
-  const width = Math.min(sheet.getMaxColumns(), 13);
-  const [header, ...rows] = sheet.getRange(1, 1, lastRow, width).getValues();
-  const hasImages = IMAGE_HEADERS.every((label, index) => header[9 + index] === label);
-  const hasMemoStyle = header[12] === MEMO_STYLE_HEADER;
-  return rows.map(row => {
-    const images = hasImages ? row.slice(9, 12) : ["", "", ""];
-    return row.slice(0, 9).concat(images, hasMemoStyle ? row[12] : "");
-  });
-}
-
-function storedMemoStyle(row) {
-  try {
-    if (!row[12]) return undefined;
-    const style = JSON.parse(row[12]);
-    const ranges = Array.isArray(style?.packedRanges)
-      ? style.packedRanges.filter(Array.isArray).map(([start, end, weight, color]) => ({
-        start, end, bold: weight === 0 ? undefined : weight === 2, color: MEMO_COLORS[color - 1]
-      }))
-      : style?.ranges;
-    return normalizeMemoStyle({ ...style, ranges }, String(row[7] || "").length);
-  } catch {
-    return undefined;
-  }
-}
-
-function memoStyleCell(style) {
-  if (!style) return "";
-  const { ranges, ...base } = style;
-  // Keep per-character formatting below the Google Sheets cell limit.
-  if (ranges?.length) base.packedRanges = ranges.map(({ start, end, bold, color }) =>
-    [start, end, bold === undefined ? 0 : bold ? 2 : 1, MEMO_COLORS.indexOf(color) + 1]);
-  return JSON.stringify(base);
-}
-
-function storedImages(row) {
-  return row.slice(9, 12).filter(Boolean).map(cell => {
-    const image = JSON.parse(cell);
-    if (!validAttachment(image)) throw Error("시트에 올바르지 않은 첨부 이미지가 있습니다.");
-    return image;
-  });
-}
-
-function withSheetLock(work) {
-  const lock = LockService.getScriptLock();
-  let result;
-  try {
-    lock.waitLock(15000);
-    result = { status: "success", imageSchema: 1, memoStyleSchema: 1, memoRangeSchema: 1, ...work() };
-  } catch (err) {
-    result = { status: "error", message: err.message };
-  } finally {
-    if (lock.hasLock()) lock.releaseLock();
-  }
-  return ContentService.createTextOutput(JSON.stringify(result)).setMimeType(ContentService.MimeType.JSON);
-}
-
-function doGet() {
-  return withSheetLock(() => {
-    const ss = getSpreadsheet();
-    const projects = readRows(ss.getSheetByName(SHEET_PROJECTS)).filter(row => row[0] && row[1]).map(row => ({
-      id: String(row[0]), name: String(row[1]), owner: String(row[2] || ""),
-      start: formatDate(row[3]), end: formatDate(row[4]), status: String(row[5] || "대기"),
-      color: String(row[6] || "#4777ed"), memo: String(row[7] || ""), images: storedImages(row),
-      memoStyle: storedMemoStyle(row)
-    }));
-    const tasks = readRows(ss.getSheetByName(SHEET_TASKS)).filter(row => row[0] && row[2]).map(row => ({
-      id: String(row[0]), projectId: String(row[1]), name: String(row[2]), owner: String(row[3] || ""),
-      start: formatDate(row[4]), end: formatDate(row[5]), status: String(row[6] || "대기"),
-      memo: String(row[7] || ""), images: storedImages(row), memoStyle: storedMemoStyle(row)
-    }));
-    return { source: "google_spreadsheet", sheetName: ss.getName(), data: { version: VERSION, projects, tasks } };
-  });
-}
-
-function doPost(e) {
-  return withSheetLock(() => {
-    const parsed = JSON.parse(e.postData.contents);
-    if (!Array.isArray(parsed?.projects) || !Array.isArray(parsed?.tasks)) throw Error("유효한 대시보드 데이터 포맷이 아닙니다.");
-    const ss = getSpreadsheet();
-    const pSheet = ss.getSheetByName(SHEET_PROJECTS);
-    const tSheet = ss.getSheetByName(SHEET_TASKS);
-    const now = new Date().toISOString();
-    let imageChars = 0;
-
-    function rowsWithDetails(sheet, headers, items, valuesFor) {
-      if (sheet && sheet.getMaxColumns() >= 13 && sheet.getLastRow()) {
-        const [header, ...cells] = sheet.getRange(1, 13, sheet.getLastRow(), 1).getValues();
-        if (header[0] !== MEMO_STYLE_HEADER && (header[0] !== "" || cells.some(([value]) => value !== ""))) {
-          throw Error("메모 서식에 사용할 M열에 기존 데이터가 있습니다. 기존 데이터를 다른 열로 옮긴 뒤 다시 저장하세요.");
-        }
-      }
-      const saved = new Map(readRows(sheet).filter(row => row[0]).map(row => [String(row[0]), row]));
-      return [headers.concat(IMAGE_HEADERS, MEMO_STYLE_HEADER), ...items.map(item => {
-        const previous = saved.get(String(item.id));
-        const images = item.images === undefined ? (previous ? storedImages(previous) : []) : item.images;
-        if (!Array.isArray(images) || images.length > MAX_ATTACHMENTS || !images.every(validAttachment)) {
-          throw Error("첨부 이미지 형식 또는 개수 제한을 확인하세요.");
-        }
-        const cells = images.map(image => {
-          imageChars += image.dataUrl.length + image.name.length;
-          return JSON.stringify({ name: image.name, dataUrl: image.dataUrl });
-        });
-        while (cells.length < MAX_ATTACHMENTS) cells.push("");
-        const memoText = String(item.memo || "");
-        const savedStyle = previous ? storedMemoStyle(previous) : undefined;
-        const nextStyle = item.memoStyle ?? savedStyle;
-        const ranges = item.memoStyle?.ranges ??
-          (previous && String(previous[7] || "") === memoText ? savedStyle?.ranges : undefined);
-        const memoStyle = nextStyle === undefined ? undefined
-          : normalizeMemoStyle({ ...nextStyle, ranges }, memoText.length);
-        return valuesFor(item).concat(cells, memoStyleCell(memoStyle));
-      })];
-    }
-
-    const pRows = rowsWithDetails(pSheet, PROJECT_HEADERS, parsed.projects, p =>
-      [p.id, p.name, p.owner, p.start, p.end, p.status, p.color || "#4777ed", p.memo || "", now]);
-    const tRows = rowsWithDetails(tSheet, TASK_HEADERS, parsed.tasks, t =>
-      [t.id, t.projectId, t.name, t.owner, t.start, t.end, t.status, t.memo || "", now]);
-    if (imageChars > MAX_TOTAL_IMAGE_CHARS) throw Error("대시보드의 전체 첨부 이미지 용량을 초과했습니다.");
-
-    try {
-      writeRows(pSheet || ss.insertSheet(SHEET_PROJECTS), pRows, "#1d4ed8");
-      writeRows(tSheet || ss.insertSheet(SHEET_TASKS), tRows, "#047857");
-    } finally {
-      SpreadsheetApp.flush();
-    }
-    return { spreadsheetName: ss.getName(), updatedAt: now };
-  });
-}
-
-function writeRows(sheet, rows, color) {
-  const width = rows[0].length;
-  const maxColumns = sheet.getMaxColumns();
-  const maxRows = sheet.getMaxRows();
-  if (maxColumns < width) sheet.insertColumnsAfter(maxColumns, width - maxColumns);
-  if (maxRows < rows.length) sheet.insertRowsAfter(maxRows, rows.length - maxRows);
-  const lastRow = sheet.getLastRow();
-  while (rows.length < lastRow) rows.push(Array(width).fill(""));
-  sheet.getRange(1, 1, rows.length, width).setValues(rows);
-  formatHeaderRow(sheet, width, color);
-}
-
-function formatHeaderRow(sheet, numCols, bgColor) {
-  var hr = sheet.getRange(1, 1, 1, numCols);
-  hr.setBackground(bgColor);
-  hr.setFontColor("#ffffff");
-  hr.setFontWeight("bold");
-  hr.setHorizontalAlignment("center");
-  sheet.setFrozenRows(1);
-}`;
-
-        async function copyGasCode() {
-            try {
-                await navigator.clipboard.writeText(GAS_TEMPLATE_CODE);
-                const notice = document.getElementById('copyNotice');
-                notice.style.display = 'inline';
-                setTimeout(() => { notice.style.display = 'none'; }, 3000);
-                showToast('배포용 스크립트 코드가 복사되었습니다! Google Apps Script에 붙여넣으세요.');
-            } catch {
-                document.getElementById('gasCodeDetails').open = true;
-                const code = document.getElementById('gasCodeText');
-                code.focus();
-                code.select();
-                showToast('선택된 스크립트 코드를 Ctrl+C로 복사하세요.', true);
-            }
-        }
-
-        // -------------------------------------------------------------
-        // 날짜 및 유틸 함수
-        // -------------------------------------------------------------
         function startOfDay(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
         function iso(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
         function cleanDate(s) {
@@ -1710,21 +1331,8 @@ function formatHeaderRow(sheet, numCols, bgColor) {
             return { ...snapshot, projects: snapshot.projects.map(transform), tasks: snapshot.tasks.map(transform) };
         }
 
-        function withoutPendingFields(snapshot, clearImages = true, clearMemo = true, clearRanges = clearMemo) {
-            return mapItems(snapshot, ({ imagesPending, memoStylePending, ...item }) => ({
-                ...item,
-                ...(!clearImages && imagesPending ? { imagesPending } : {}),
-                ...(memoStylePending && (!clearMemo || (!clearRanges && item.memoStyle?.ranges?.length)) ? { memoStylePending } : {})
-            }));
-        }
-
-        function hasPendingImages() {
-            return data.projects.some(item => item.imagesPending) || data.tasks.some(item => item.imagesPending);
-        }
-
-        function hasPendingMemoStyles(includeRanges = true) {
-            const pending = item => item.memoStylePending && (includeRanges || !item.memoStyle?.ranges?.length);
-            return data.projects.some(pending) || data.tasks.some(pending);
+        function withoutPendingFields(snapshot) {
+            return mapItems(snapshot, ({ imagesPending, memoStylePending, ...item }) => item);
         }
 
         async function encodeAttachment(file) {
@@ -1789,11 +1397,7 @@ function formatHeaderRow(sheet, numCols, bgColor) {
                 </li>`).join('');
             document.getElementById('imageFiles').disabled = !!attachmentDraft?.processing;
             document.getElementById('submitBtn').disabled = !!attachmentDraft?.processing;
-            document.getElementById('attachmentStorage').textContent = gdConfig.mode === 'file'
-                ? '브라우저와 JSON 백업에 포함되며, 연결된 JSON 파일에도 저장할 수 있습니다.'
-                : cloudImageSchema === 1
-                ? '저장하면 브라우저와 JSON 백업에 포함되며, Google Sheets에도 동기화할 수 있습니다.'
-                : '브라우저와 JSON 백업에 저장됩니다. Google Sheets 공유에는 v1.3.2 스크립트가 필요합니다.';
+            document.getElementById('attachmentStorage').textContent = '저장하면 Google Sheets와 JSON 백업에 포함됩니다.';
         }
 
         async function addAttachments(files) {
@@ -1854,22 +1458,6 @@ function formatHeaderRow(sheet, numCols, bgColor) {
         // -------------------------------------------------------------
         // 로컬 저장 및 설정
         // -------------------------------------------------------------
-        function load() {
-            try {
-                const stored = JSON.parse(localStorage.getItem(KEY));
-                if (Array.isArray(stored?.projects) && Array.isArray(stored?.tasks)) {
-                    const { pendingCloudSave: pending, ...snapshot } = stored;
-                    validateAttachments(snapshot);
-                    pendingCloudSave = pending ?? (localStorage.getItem(DIRTY_KEY) === 'true');
-                    hasDashboardSnapshot = true;
-                    return { ...snapshot, version: VERSION };
-                }
-            } catch {
-                // Storage may be blocked for local files or private browsing.
-            }
-            return { version: VERSION, projects: [], tasks: [] };
-        }
-
         function loadRecentChanges() {
             try {
                 const entries = JSON.parse(localStorage.getItem(RECENT_CHANGES_KEY));
@@ -1931,27 +1519,6 @@ function formatHeaderRow(sheet, numCols, bgColor) {
             }
         }
 
-        function loadGdConfig() {
-            try {
-                let cfg = JSON.parse(localStorage.getItem(GD_CONFIG_KEY));
-                if (cfg && typeof cfg === 'object') {
-                    if (typeof cfg.gasUrl !== 'string') cfg.gasUrl = '';
-                    return cfg;
-                }
-                return { gasUrl: '', autoSync: true, lastSync: '', mode: 'gas' };
-            } catch {
-                return { gasUrl: '', autoSync: true, lastSync: '', mode: 'gas' };
-            }
-        }
-
-        function saveGdConfig() {
-            try {
-                localStorage.setItem(GD_CONFIG_KEY, JSON.stringify(gdConfig));
-            } catch (e) {
-                console.warn('설정 저장 실패', e);
-            }
-        }
-
         function setCloudStatus(type, text) {
             const badge = document.getElementById('cloudBadge');
             const txt = document.getElementById('cloudStatusText');
@@ -1964,7 +1531,6 @@ function formatHeaderRow(sheet, numCols, bgColor) {
         // 핵심 데이터 저장 (로컬 + 구글 드라이브 자동 동기화)
         // -------------------------------------------------------------
         function storeSnapshot(snapshot, pending, trackChanges = false) {
-            localStorage.setItem(KEY, JSON.stringify({ ...snapshot, pendingCloudSave: pending }));
             const previous = data;
             data = snapshot;
             pendingCloudSave = pending;
@@ -1973,301 +1539,88 @@ function formatHeaderRow(sheet, numCols, bgColor) {
         }
 
         function persist(next) {
+            if (!portalAuthorized || !remoteRevision) throw Error('로그인하고 최신 일정을 먼저 불러오세요.');
             validateAttachments(next);
             storeSnapshot({ ...next, version: VERSION, updatedAt: new Date().toISOString() }, true, true);
             localRevision++;
-            if (gdConfig.autoSync !== false) {
-                if (gdConfig.mode === 'file') syncToLocalDriveFile();
-                else if (gdConfig.gasUrl) syncToGoogleDrive();
-            }
+            syncToGoogleDrive();
         }
 
-        function saveErrorMessage(error) {
-            return ['QuotaExceededError', 'SecurityError'].includes(error.name)
-                ? '브라우저에 저장할 수 없습니다. 저장 공간 또는 사이트 데이터 권한을 확인하세요.'
-                : error.message;
-        }
-
-        // -------------------------------------------------------------
-        // 구글 드라이브 (Apps Script) 동기화 통신
-        // -------------------------------------------------------------
-        async function readCloud(url) {
-            const query = url + (url.includes('?') ? '&' : '?') + 't=' + Date.now();
-            const result = await (await fetch(query, { cache: 'no-store' })).json();
-            if (result.status !== 'success' || !Array.isArray(result.data?.projects) || !Array.isArray(result.data?.tasks)) {
-                throw Error(result.message || '시트 응답 형식 오류');
+        function updateScheduleControls() {
+            const disabled = !portalAuthorized || !remoteRevision;
+            for (const id of ['addProjectBtn', 'addTaskBtn', 'importFile']) {
+                document.getElementById(id).disabled = disabled;
             }
-            return result;
-        }
-
-        function mergeRemote(result) {
-            const schema = result.imageSchema === 1 ? 1 : 0;
-            const memoSchema = result.memoStyleSchema === 1 ? 1 : 0;
-            const rangeSchema = result.memoRangeSchema === 1 ? 1 : 0;
-            const remote = result.data;
-            const merge = (local, incoming) => {
-                const indexed = new Map(local.map(item => [item.id, item]));
-                return incoming.map(({ images, imagesPending, memoStyle, memoStylePending, ...item }) => {
-                    const saved = indexed.get(item.id);
-                    const keepLocal = saved?.memoStylePending || memoSchema !== 1;
-                    const style = keepLocal ? saved?.memoStyle ?? memoStyle : memoStyle;
-                    const ranges = (keepLocal || rangeSchema !== 1) && saved?.memoStyle
-                        ? (saved.memo === item.memo ? saved.memoStyle.ranges : undefined)
-                        : memoStyle?.ranges;
-                    if (style !== undefined) item.memoStyle = normalizeMemoStyle({ ...style, ranges }, String(item.memo || '').length);
-                    if (saved?.memoStylePending) item.memoStylePending = true;
-                    if (saved?.imagesPending) return { ...item, images: saved.images, imagesPending: true };
-                    if (schema === 1) {
-                        if (!Array.isArray(images)) throw Error('시트의 첨부 이미지 응답 형식 오류');
-                        return { ...item, images };
-                    }
-                    return saved?.images ? { ...item, images: saved.images } : item;
-                });
-            };
-            if (schema === 1 || remote.projects.length || remote.tasks.length || !data.projects.length) {
-                const next = {
-                    version: VERSION,
-                    updatedAt: remote.updatedAt || new Date().toISOString(),
-                    projects: merge(data.projects, remote.projects),
-                    tasks: merge(data.tasks, remote.tasks)
-                };
-                validateAttachments(next);
-                storeSnapshot(next, false, hasDashboardSnapshot);
-                render();
-            }
-            cloudImageSchema = schema;
-            cloudMemoSchema = memoSchema;
-            cloudMemoRangeSchema = rangeSchema;
         }
 
         function cloudSaved(message) {
-            gdConfig.lastSync = new Date().toLocaleTimeString('ko-KR', {hour:'2-digit',minute:'2-digit'});
-            saveGdConfig();
-            const browserOnly = [];
-            if (cloudImageSchema !== 1 && hasPendingImages()) browserOnly.push('첨부');
-            if ((cloudMemoSchema !== 1 && hasPendingMemoStyles()) ||
-                (cloudMemoRangeSchema !== 1 && [...data.projects, ...data.tasks].some(item =>
-                    item.memoStylePending && item.memoStyle?.ranges?.length))) browserOnly.push('메모 서식');
-            const suffix = browserOnly.length ? ' · 브라우저에 저장됨 (' + browserOnly.join(', ') + ')' : '';
-            setCloudStatus('synced', message + ' (' + gdConfig.lastSync + ')' + suffix);
+            const time = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+            setCloudStatus('synced', message + ' (' + time + ')');
         }
 
         async function syncToGoogleDrive() {
-            if (!gdConfig.gasUrl || isSyncing) return false;
+            if (!portalAuthorized || !remoteRevision || isSyncing || !pendingCloudSave) return false;
             isSyncing = true;
-            const url = gdConfig.gasUrl;
-            setCloudStatus('syncing', '구글 시트 저장 중...');
+            setCloudStatus('syncing', 'Google Sheets 저장 중…');
             try {
                 do {
-                    const capabilities = hasPendingImages() || hasPendingMemoStyles()
-                        ? await readCloud(url)
-                        : { imageSchema: cloudImageSchema, memoStyleSchema: cloudMemoSchema, memoRangeSchema: cloudMemoRangeSchema };
                     const revision = localRevision;
-                    // An omitted image field keeps the sheet's current attachments. An empty array deletes them.
-                    const payload = mapItems(data, ({ images, imagesPending, memoStyle, memoStylePending, ...item }) => {
-                        if (capabilities.imageSchema === 1 && imagesPending) item.images = images;
-                        if (capabilities.memoStyleSchema === 1 && memoStylePending) {
-                            const { ranges, ...base } = normalizeMemoStyle(memoStyle, String(item.memo || '').length);
-                            item.memoStyle = capabilities.memoRangeSchema === 1 ? { ...base, ranges: ranges || [] } : base;
-                        }
-                        return item;
+                    const result = await HelloSubPortal.request('/api/dashboard', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ snapshot: withoutPendingFields(data), revision: remoteRevision })
                     });
-                    const res = await fetch(url, {
-                        method: 'POST', body: JSON.stringify(payload),
-                        headers: { 'Content-Type': 'text/plain;charset=utf-8' }
-                    });
-                    const result = await res.json();
-                    if (result.status !== 'success') throw Error(result.message || '저장 응답 오류');
-                    cloudImageSchema = result.imageSchema === 1 ? 1 : 0;
-                    cloudMemoSchema = result.memoStyleSchema === 1 ? 1 : 0;
-                    cloudMemoRangeSchema = result.memoRangeSchema === 1 ? 1 : 0;
-                    if (revision === localRevision) {
-                        const confirmed = withoutPendingFields(data,
-                            capabilities.imageSchema === 1 && cloudImageSchema === 1,
-                            capabilities.memoStyleSchema === 1 && cloudMemoSchema === 1,
-                            capabilities.memoRangeSchema === 1 && cloudMemoRangeSchema === 1);
-                        storeSnapshot(confirmed, false);
-                    }
+                    if (!portalAuthorized) return false;
+                    remoteRevision = result.revision;
+                    if (revision === localRevision) storeSnapshot(withoutPendingFields(data), false);
                 } while (pendingCloudSave);
-                cloudSaved('구글 시트 저장 완료');
+                cloudSaved('Google Sheets 저장 완료');
                 return true;
-            } catch (err) {
-                setCloudStatus('error', '시트 저장 실패 · ' + saveErrorMessage(err));
+            } catch (error) {
+                if (portalAuthorized) setCloudStatus('error', '저장 실패 · ' + error.message);
                 return false;
             } finally { isSyncing = false; }
         }
 
-        async function loadFromGoogleDrive(isInteractive = false, connecting = false) {
-            if (!gdConfig.gasUrl || isLoading || isSyncing || pendingCloudSave) return false;
+        async function loadFromGoogleDrive() {
+            if (!portalAuthorized || isLoading || isSyncing || pendingCloudSave) return false;
             isLoading = true;
             const revision = localRevision;
-            setCloudStatus('syncing', '구글 시트 확인 중...');
+            setCloudStatus('syncing', 'Google Sheets 확인 중…');
             try {
-                const result = await readCloud(gdConfig.gasUrl);
-                if (revision !== localRevision || pendingCloudSave || document.getElementById('modal').classList.contains('show')
-                    || (!connecting && document.getElementById('driveModal').classList.contains('show'))) {
-                    if (!isSyncing) cloudSaved('구글 시트 확인을 미뤘습니다');
-                    return false;
+                const result = await HelloSubPortal.request('/api/dashboard');
+                if (!portalAuthorized || revision !== localRevision || pendingCloudSave ||
+                    document.getElementById('modal').classList.contains('show')) return false;
+                const next = result.data;
+                if (!Array.isArray(next?.projects) || !Array.isArray(next?.tasks) || typeof result.revision !== 'string') {
+                    throw Error('시트 응답 형식을 확인하세요.');
                 }
-                mergeRemote(result);
-                const hasPendingDetails = (cloudImageSchema === 1 && hasPendingImages()) ||
-                    (cloudMemoSchema === 1 && hasPendingMemoStyles(cloudMemoRangeSchema === 1));
-                if (hasPendingDetails && (isInteractive || gdConfig.autoSync !== false)) {
-                    return await syncToGoogleDrive();
-                }
-                cloudSaved('구글 시트 동기화 완료');
+                validateAttachments(next);
+                remoteRevision = result.revision;
+                storeSnapshot(next, false, hasDashboardSnapshot);
+                updateScheduleControls();
+                render();
+                cloudSaved('Google Sheets 동기화 완료');
                 return true;
-            } catch (err) {
-                setCloudStatus('error', '구글 시트 확인 실패 · ' + saveErrorMessage(err));
+            } catch (error) {
+                if (portalAuthorized) setCloudStatus('error', '일정 조회 실패 · ' + error.message);
                 return false;
             } finally { isLoading = false; }
         }
 
-        async function periodicSync() {
-            if (!gdConfig.gasUrl || gdConfig.mode === 'file' || gdConfig.autoSync === false
-                || isSyncing || isLoading || document.querySelector('.modal.show')) return;
-            if (pendingCloudSave) await syncToGoogleDrive();
-            else await loadFromGoogleDrive(false);
-        }
-        const AUTO_SYNC_INTERVAL_MS = 5 * 60 * 1000;
-        setInterval(periodicSync, AUTO_SYNC_INTERVAL_MS);
-
-        // -------------------------------------------------------------
-        // PC 구글 드라이브 파일 연결 (File System API)
-        // -------------------------------------------------------------
-        async function connectLocalDriveFile() {
-            if (isSyncing || isLoading) return;
-            if (!window.showSaveFilePicker) {
-                alert('사용 중인 브라우저가 File System API를 지원하지 않습니다. Chrome 또는 Edge 브라우저를 이용해주세요.');
-                return;
-            }
-            try {
-                localFileHandle = await window.showSaveFilePicker({
-                    suggestedName: 'project_dashboard_data.json',
-                    types: [{
-                        description: 'JSON Data File',
-                        accept: { 'application/json': ['.json'] }
-                    }]
-                });
-
-                document.getElementById('fileSyncStatus').textContent = `연결됨: ${localFileHandle.name}`;
-                document.getElementById('fileSyncStatus').style.color = '#10b981';
-
-                gdConfig.mode = 'file';
-                saveGdConfig();
-
-                await syncToLocalDriveFile(true);
-                closeDriveModal();
-            } catch (e) {
-                if (e.name !== 'AbortError') alert('파일 연결 오류: ' + e.message);
-            }
-        }
-
-        async function syncToLocalDriveFile(isInteractive = false) {
-            if (!localFileHandle) return;
-            setCloudStatus('syncing', '로컬 구글 드라이브 파일 저장 중...');
-            const handle = localFileHandle;
-            const snapshot = JSON.stringify(withoutPendingFields(data), null, 2);
-            const write = localFileWrite.then(async () => {
-                const writable = await handle.createWritable();
-                await writable.write(snapshot);
-                await writable.close();
-            });
-            localFileWrite = write.catch(() => {});
-            try {
-                await write;
-
-                const nowStr = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
-                setCloudStatus('synced', `로컬 드라이브 저장됨 (${nowStr})`);
-                if (isInteractive) showToast('로컬 구글 드라이브 파일에 저장되었습니다!');
-            } catch (e) {
-                console.error(e);
-                setCloudStatus('error', '파일 저장 오류');
-                if (isInteractive) showToast('파일 저장 실패: ' + e.message, true);
-            }
-        }
-
-        // -------------------------------------------------------------
-        // 수동 즉시 동기화 버튼 클릭
-        // -------------------------------------------------------------
         async function manualSync() {
-            if (isSyncing || isLoading) return;
-            if (gdConfig.mode === 'file') {
-                if (localFileHandle) await syncToLocalDriveFile(true);
-                else openDriveModal();
-            }
-            else if (gdConfig.gasUrl) {
-                if (pendingCloudSave) await syncToGoogleDrive();
-                else await loadFromGoogleDrive(true);
-            } else openDriveModal();
+            if (!portalAuthorized || isLoading || isSyncing || document.querySelector('.modal.show')) return;
+            if (pendingCloudSave) await syncToGoogleDrive();
+            else await loadFromGoogleDrive();
         }
 
-        // -------------------------------------------------------------
-        // 모달 및 탭 제어
-        // -------------------------------------------------------------
-        function openDriveModal() {
-            document.getElementById('gasUrlInput').value = gdConfig.gasUrl || '';
-            document.getElementById('autoSyncCheck').checked = gdConfig.autoSync !== false;
-            switchDriveTab(gdConfig.mode === 'file' ? 'file' : 'gas');
-            document.getElementById('driveModal').classList.add('show');
-        }
+        setInterval(manualSync, 5 * 60 * 1000);
+        window.addEventListener('beforeunload', event => {
+            if (!pendingCloudSave) return;
+            event.preventDefault();
+            event.returnValue = true;
+        });
 
-        function closeDriveModal() {
-            document.getElementById('driveModal').classList.remove('show');
-        }
-
-        function switchDriveTab(tab) {
-            const isGas = tab === 'gas';
-            document.getElementById('tabGasBtn').classList.toggle('active', isGas);
-            document.getElementById('tabFileBtn').classList.toggle('active', !isGas);
-            document.getElementById('tabGasContent').style.display = isGas ? 'block' : 'none';
-            document.getElementById('tabFileContent').style.display = !isGas ? 'block' : 'none';
-        }
-
-        async function testAndSaveGas() {
-            if (isSyncing || isLoading) return;
-            const url = document.getElementById('gasUrlInput').value.trim();
-            if (!url.startsWith('https://script.google.com/macros/s/')) {
-                alert('올바른 Google Apps Script 배포 URL을 입력하세요.');
-                return;
-            }
-            const previous = gdConfig;
-            const previousSchema = cloudImageSchema;
-            const previousMemoSchema = cloudMemoSchema;
-            const previousMemoRangeSchema = cloudMemoRangeSchema;
-            gdConfig = { ...gdConfig, gasUrl: url, autoSync: document.getElementById('autoSyncCheck').checked, mode: 'gas' };
-            if (previous.gasUrl !== url) cloudImageSchema = cloudMemoSchema = cloudMemoRangeSchema = 0;
-            if (await (pendingCloudSave ? syncToGoogleDrive() : loadFromGoogleDrive(true, true))) {
-                closeDriveModal();
-            } else {
-                gdConfig = previous;
-                cloudImageSchema = previousSchema;
-                cloudMemoSchema = previousMemoSchema;
-                cloudMemoRangeSchema = previousMemoRangeSchema;
-                alert('연결 또는 동기화에 실패했습니다. 배포 URL과 웹 앱 액세스 권한을 확인하세요.');
-            }
-        }
-
-        function disconnectDrive() {
-            if (isSyncing || isLoading) return;
-            if (!confirm('구글 드라이브 연동을 해제할까요? (현재 대시보드의 로컬 데이터는 유지됩니다)')) return;
-            gdConfig.gasUrl = '';
-            gdConfig.lastSync = '';
-            gdConfig.mode = 'gas';
-            localFileHandle = null;
-            cloudImageSchema = cloudMemoSchema = cloudMemoRangeSchema = 0;
-            saveGdConfig();
-            document.getElementById('gasUrlInput').value = '';
-            document.getElementById('fileSyncStatus').textContent = '연결된 로컬 구글 드라이브 파일 없음';
-            document.getElementById('fileSyncStatus').style.color = '#64748b';
-            setCloudStatus('offline', '구글 드라이브 미연동');
-            closeDriveModal();
-            showToast('구글 드라이브 연동이 해제되었습니다.');
-        }
-
-        // -------------------------------------------------------------
-        // 간트차트 렌더링 & 프로젝트 관리 로직
-        // -------------------------------------------------------------
         function projectDates(p) {
             // v1.3.1: 프로젝트 일정과 하위 업무 일정을 독립적으로 표시합니다.
             return { start: cleanDate(p.start), end: cleanDate(p.end) };
@@ -2516,6 +1869,7 @@ function formatHeaderRow(sheet, numCols, bgColor) {
         // 등록 / 수정 폼 및 달력 제어
         // -------------------------------------------------------------
         function openForm(type, id = null) {
+            if (!portalAuthorized || !remoteRevision) return;
             hideGanttTooltip();
             let item = id ? (type === 'project' ? data.projects : data.tasks).find(x => x.id === id) : null;
             if (id && !item) return;
@@ -2733,7 +2087,7 @@ function formatHeaderRow(sheet, numCols, bgColor) {
             try {
                 persist({ ...data, [key]: collection });
             } catch (error) {
-                alert('저장 실패 · ' + saveErrorMessage(error));
+                alert('저장 실패 · ' + error.message);
                 return;
             }
             closeForm();
@@ -2753,7 +2107,7 @@ function formatHeaderRow(sheet, numCols, bgColor) {
             try {
                 persist(next);
             } catch (error) {
-                alert('삭제 실패 · ' + saveErrorMessage(error));
+                alert('삭제 실패 · ' + error.message);
                 return;
             }
             closeForm();
@@ -2926,7 +2280,7 @@ function formatHeaderRow(sheet, numCols, bgColor) {
                         showToast('데이터 복원이 완료되었습니다.');
                     }
                 } catch (err) {
-                    alert('복원 실패 · ' + saveErrorMessage(err));
+                    alert('복원 실패 · ' + err.message);
                 }
                 e.target.value = '';
             };
@@ -2939,10 +2293,7 @@ function formatHeaderRow(sheet, numCols, bgColor) {
         document.addEventListener('keydown', event => {
             if (event.key !== 'Escape' || event.isComposing || event.repeat) return;
             if (document.getElementById('attachmentPreview').open) return;
-            if (document.getElementById('driveModal').classList.contains('show')) {
-                event.preventDefault();
-                closeDriveModal();
-            } else if (document.getElementById('modal').classList.contains('show')) {
+            if (document.getElementById('modal').classList.contains('show')) {
                 event.preventDefault();
                 closeForm();
             } else if (!ganttTooltip.hidden) {
@@ -2953,7 +2304,6 @@ function formatHeaderRow(sheet, numCols, bgColor) {
 
         document.getElementById('addProjectBtn').addEventListener('click', () => openForm('project'));
         document.getElementById('addTaskBtn').addEventListener('click', () => openForm('task'));
-        document.getElementById('gasCodeText').value = GAS_TEMPLATE_CODE;
         const memoEditor = createMemoEditor(document.getElementById('memo'), document.getElementById('memoSize'),
             document.getElementById('memoBold'), document.getElementById('memoColor'));
         const summarySearch = document.getElementById('summarySearch');
@@ -3050,16 +2400,29 @@ function formatHeaderRow(sheet, numCols, bgColor) {
             console.error('Dashboard error', event.error || event.message);
         });
 
-        // 초기 구글 드라이브 상태 표시 및 최신 데이터 로드
-        if (gdConfig.mode === 'file') {
-            setCloudStatus('offline', '로컬 드라이브 파일 연결 필요');
-        } else if (gdConfig.gasUrl) {
-            setCloudStatus('synced', `구글 드라이브 연동됨 ${gdConfig.lastSync ? '(' + gdConfig.lastSync + ')' : ''}`);
-            if (pendingCloudSave) { if (gdConfig.autoSync !== false) syncToGoogleDrive(); }
-            else loadFromGoogleDrive(false);
-        }
-
+        updateScheduleControls();
         render();
+        HelloSubPortal.start({
+            async authorized() {
+                portalAuthorized = true;
+                await loadFromGoogleDrive();
+            },
+            signedOut() {
+                portalAuthorized = false;
+                remoteRevision = undefined;
+                pendingCloudSave = false;
+                hasDashboardSnapshot = false;
+                data = emptyDashboard();
+                closeForm();
+                document.getElementById('form').reset();
+                memoEditor.load('', undefined);
+                ganttTooltip.replaceChildren();
+                const analyzer = document.getElementById('analyzerFrame');
+                analyzer.removeAttribute('src');
+                updateScheduleControls();
+                render();
+            }
+        });
     </script>
 </body>
 

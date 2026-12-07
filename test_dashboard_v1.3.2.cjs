@@ -2,7 +2,6 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const vm = require('node:vm');
 const { chromium } = require('playwright');
 
 const html = pathToFileURL(path.join(__dirname, 'index.html')).href;
@@ -25,81 +24,6 @@ const legacy = {
     task('flow', 'release', '사용자 흐름 확인', '이서준', '2026-11-21', '2026-11-28', '진행'),
   ],
 };
-
-function mockSheet(rows) {
-  return {
-    rows,
-    columns: 9,
-    maxRows: Math.max(20, rows.length),
-    getLastRow() {
-      return this.rows.findLastIndex(row => row.some(cell => cell !== '')) + 1;
-    },
-    getMaxColumns() { return this.columns; },
-    getMaxRows() { return this.maxRows; },
-    insertColumnsAfter(_after, count) { this.columns += count; },
-    insertRowsAfter(_after, count) { this.maxRows += count; },
-    setFrozenRows() {},
-    getRange(row, col, count, width) {
-      assert.ok(col + width - 1 <= this.columns);
-      assert.ok(row + count - 1 <= this.maxRows);
-      return {
-        getValues: () => Array.from({ length: count }, (_, r) =>
-          Array.from({ length: width }, (_, c) => this.rows[row - 1 + r]?.[col - 1 + c] ?? '')),
-        setValues: values => {
-          assert.equal(col, 1);
-          assert.equal(row, 1);
-          assert.equal(values.length, count);
-          for (const value of values) assert.equal(value.length, width);
-          this.rows.splice(0, count, ...structuredClone(values));
-        },
-        setBackground() {},
-        setFontColor() {},
-        setFontWeight() {},
-        setHorizontalAlignment() {},
-      };
-    },
-  };
-}
-
-function mockAppsScript(source, initial) {
-  const sheets = new Map([
-    ['프로젝트', mockSheet([Array(9).fill('기존 헤더'), ...initial.projects.map(p =>
-      [p.id, p.name, p.owner, p.start, p.end, p.status, p.color, p.memo, ''])])],
-    ['하위업무', mockSheet([Array(9).fill('기존 헤더'), ...initial.tasks.map(t =>
-      [t.id, t.projectId, t.name, t.owner, t.start, t.end, t.status, t.memo, ''])])],
-  ]);
-  const workbook = {
-    getName: () => '테스트용 시트',
-    getSheetByName: name => sheets.get(name),
-    insertSheet(name) {
-      const sheet = mockSheet([]);
-      sheets.set(name, sheet);
-      return sheet;
-    },
-  };
-  let locked = false;
-  const gas = vm.createContext({
-    SpreadsheetApp: {
-      openById: () => workbook,
-      flush: () => assert.ok(locked),
-    },
-    LockService: { getScriptLock: () => ({
-      waitLock() { assert.equal(locked, false); locked = true; },
-      hasLock() { return locked; },
-      releaseLock() { locked = false; },
-    }) },
-    ContentService: {
-      MimeType: { JSON: 'application/json' },
-      createTextOutput: body => ({ setMimeType: () => JSON.parse(body) }),
-    },
-  });
-  vm.runInContext(source.replace('const SPREADSHEET_ID = "";', 'const SPREADSHEET_ID = "test-spreadsheet";'), gas);
-  return {
-    get: () => gas.doGet(),
-    post: body => gas.doPost({ postData: { contents: JSON.stringify(body) } }),
-    sheets,
-  };
-}
 
 async function imageFixture(page, name, variant, type = 'image/png') {
   const base64 = await page.evaluate(({ variant, type }) => {
@@ -139,7 +63,7 @@ async function imageFixture(page, name, variant, type = 'image/png') {
   const failures = [];
   const dialogs = [];
   let remote = structuredClone(legacy);
-  let gas;
+  let revision = 0;
   let failPost = false;
   let abortRequests = false;
   const posts = [];
@@ -153,22 +77,22 @@ async function imageFixture(page, name, variant, type = 'image/png') {
 
   async function newPage() {
     const context = await browser.newContext(contextOptions);
-    await context.route('https://**/*', async route => {
-      const request = route.request();
-      assert.equal(new URL(request.url()).hostname, 'script.google.com');
+    await context.route('**/api/session', route => route.fulfill({
+      json: { status: 'success', email: 'test@example.com', folderId: 'test-documents' },
+    }));
+    await context.route('**/api/dashboard', async route => {
       if (abortRequests) return route.abort();
-      let response;
-      if (request.method() === 'POST') {
-        const payload = request.postDataJSON();
-        posts.push(payload);
-        if (failPost) response = { status: 'error', message: '테스트용 저장 실패' };
-        else if (gas) response = gas.post(payload);
-        else {
-          remote = payload;
-          response = { status: 'success' };
-        }
-      } else response = gas ? gas.get() : { status: 'success', data: remote };
-      await route.fulfill({ json: response, headers: { 'access-control-allow-origin': '*' } });
+      const request = route.request();
+      if (request.method() !== 'POST') return route.fulfill({
+        json: { status: 'success', data: remote, revision: String(revision) },
+      });
+      const { snapshot, revision: submittedRevision } = request.postDataJSON();
+      posts.push(snapshot);
+      if (failPost) return route.fulfill({ status: 503, json: { message: '테스트용 저장 실패' } });
+      if (submittedRevision !== String(revision)) return route.fulfill({ status: 409, json: { message: '다른 사용자가 변경했습니다.' } });
+      remote = snapshot;
+      revision += 1;
+      return route.fulfill({ json: { status: 'success', revision: String(revision) } });
     });
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
@@ -180,14 +104,8 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     await page.clock.setFixedTime(fixedDate);
     await page.goto(html);
     await idle(page);
-    if (await page.evaluate(() => !gdConfig.gasUrl)) {
-      assert.match(await page.locator('#cloudStatusText').innerText(), /미연동/);
-      await page.locator('#cloudBadge').click();
-      await page.locator('#gasUrlInput').fill('https://script.google.com/macros/s/dashboard-test/exec');
-      await page.getByRole('button', { name: '연결 테스트 & 동기화', exact: true }).click();
-      await page.locator('#driveModal').waitFor({ state: 'hidden' });
-      await idle(page);
-    }
+    await page.locator('body:not([data-portal-locked])').waitFor();
+    await idle(page);
     return page;
   }
 
@@ -200,7 +118,7 @@ async function imageFixture(page, name, variant, type = 'image/png') {
   }).locator('.recent-change-tag');
   const edit = (page, id) => page.locator('button[data-edit-id="' + id + '"]').click();
   const background = locator => locator.evaluate(el => getComputedStyle(el).backgroundColor);
-  const stored = page => page.evaluate(() => JSON.parse(localStorage.getItem(KEY)));
+  const stored = page => page.evaluate(() => structuredClone({ ...data, pendingCloudSave }));
   const attach = async (page, files) => {
     await page.locator('#imageFiles').setInputFiles(files);
     await page.waitForFunction(() => !attachmentDraft?.processing);
@@ -416,11 +334,11 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     }), true);
     await page.keyboard.press('Escape');
     await tooltip.waitFor({ state: 'hidden' });
-    assert.equal(remote.projects.at(-1).images, undefined);
-    assert.equal(remote.projects.at(-1).memoStyle, undefined);
+    assert.equal(remote.projects.at(-1).images.length, 2);
+    assert.deepEqual(remote.projects.at(-1).memoStyle, styledMemoSettings);
     assert.deepEqual((await stored(page)).projects.at(-1).memoStyle, styledMemoSettings);
     assert.equal((await stored(page)).projects.at(-1).images.length, 2);
-    assert.match(await page.locator('#cloudStatusText').innerText(), /브라우저에 저장됨 \(첨부, 메모 서식\)/);
+    assert.match(await page.locator('#cloudStatusText').innerText(), /저장 완료/);
     checks.push('메모 기본 서식, 선택 구간 색상과 Ctrl+B, 간트 툴팁 정렬과 줄바꿈');
     checks.push('파일 선택과 드래그, 3개 이미지 형식, 미리보기, 개별 삭제 및 파일·개수 제한');
 
@@ -458,18 +376,6 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     await page.keyboard.press('Escape');
     checks.push('하위 업무 등록·수정, ESC 취소, 완료 해제, 구버전 시트와 새로고침 후 이미지 보존');
 
-    const source = await page.evaluate(() => GAS_TEMPLATE_CODE);
-    gas = mockAppsScript(source, remote);
-    assert.equal(gas.get().data.projects.at(-1).images.length, 0);
-    await openView(page, '데이터 관리');
-    await page.locator('#syncNowBtn').click();
-    await idle(page);
-    await openView(page, '간트차트');
-    assert.equal(gas.get().data.projects.at(-1).images.length, 2);
-    assert.deepEqual(gas.get().data.projects.at(-1).memoStyle, styledMemoSettings);
-    assert.equal((await stored(page)).projects.at(-1).memoStylePending, undefined);
-    assert.equal(gas.get().data.tasks.at(-1).images.length, 1);
-    assert.equal((await stored(page)).projects.at(-1).imagesPending, undefined);
     const otherPage = await newPage();
     await edit(otherPage, newId);
     assert.deepEqual(await memoAppearance(otherPage.locator('#memo')), ['14pt', '700', 'rgb(196, 32, 32)']);
@@ -478,64 +384,40 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     await edit(otherPage, taskId);
     assert.equal(await thumbs(otherPage).count(), 1);
     await otherPage.context().close();
-    const originalPhoto = gas.get().data.projects.at(-1).images[0];
-    const incompatible = structuredClone(gas.get().data);
-    incompatible.projects.at(-1).images = [{ name: 'bad.svg', dataUrl: 'data:image/svg+xml;base64,YQ==' }];
-    assert.equal(gas.post(incompatible).status, 'error');
-    assert.deepEqual(gas.get().data.projects.at(-1).images[0], originalPhoto);
-    const oldWriter = structuredClone(remote);
-    oldWriter.projects[0].name = '시트에서 갱신된 프로젝트';
-    oldWriter.tasks.find(item => item.id === 'flow').memo = '시트에서 일정 확인';
-    assert.equal(gas.post(oldWriter).status, 'success');
-    assert.deepEqual(gas.get().data.projects.at(-1).memoStyle, styledMemoSettings);
-    assert.equal(gas.get().data.projects.at(-1).images.length, 2);
+    remote.projects[0].name = '시트에서 갱신된 프로젝트';
+    remote.tasks.find(item => item.id === 'flow').memo = '시트에서 일정 확인';
+    revision += 1;
     const releaseToggle = page.locator('[data-toggle-project="release"]');
     await releaseToggle.click();
-    await page.evaluate(() => periodicSync());
+    await page.evaluate(() => manualSync());
     assert.equal(await changeTag(page, 'pilot').innerText(), '최근 수정');
     assert.equal(await changeTag(page, 'release').innerText(), '하위 변경');
     await releaseToggle.click();
     assert.equal(await changeTag(page, 'flow').innerText(), '최근 수정');
     assert.equal(await changeTag(page, 'release').count(), 0);
     assert.match(await page.locator('#summaryBody').innerText(), /시트에서 갱신된 프로젝트/);
-    checks.push('포함된 Apps Script로 이전 시트 읽기, 이미지 이전·다른 브라우저 조회, 구버전 쓰기 호환 및 주기 동기화');
+    checks.push('로그인 후 별도 연결 없이 다른 브라우저에서 이미지와 메모 조회 및 최신 일정 동기화');
 
     await edit(page, taskId);
     await page.locator('#attachmentList [data-remove="0"]').click();
     failPost = true;
     await save(page);
-    assert.equal(gas.get().data.tasks.at(-1).images.length, 1);
+    assert.equal(remote.tasks.at(-1).images.length, 1);
     assert.equal((await stored(page)).pendingCloudSave, true);
     failPost = false;
     await openView(page, '데이터 관리');
     await page.locator('#syncNowBtn').click();
     await idle(page);
     await openView(page, '간트차트');
-    assert.equal(gas.get().data.tasks.at(-1).images.length, 0);
+    assert.equal(remote.tasks.at(-1).images.length, 0);
     assert.deepEqual(posts.at(-1).tasks.at(-1).images, []);
     await edit(page, taskId);
     await page.locator('#deleteBtn').click();
     await idle(page);
-    assert.equal(gas.get().data.tasks.some(item => item.id === taskId), false);
+    assert.equal(remote.tasks.some(item => item.id === taskId), false);
     checks.push('이미지 마지막 장 삭제, 시트 저장 실패 복구 및 하위 업무 삭제');
 
-    await edit(page, newId);
-    await page.locator('#name').fill('저장 용량 오류 테스트');
-    await page.evaluate(() => {
-      window.originalSetItem = Storage.prototype.setItem;
-      Storage.prototype.setItem = function (key, value) {
-        if (key === KEY) throw new DOMException('Test quota', 'QuotaExceededError');
-        return window.originalSetItem.call(this, key, value);
-      };
-    });
     const postCount = posts.length;
-    await save(page);
-    assert.match(dialogs.at(-1), /브라우저에 저장할 수 없습니다/);
-    assert.equal(posts.length, postCount);
-    assert.equal((await stored(page)).projects.at(-1).name, '이미지 등록 프로젝트');
-    assert.equal(await page.locator('#name').inputValue(), '저장 용량 오류 테스트');
-    await page.evaluate(() => { Storage.prototype.setItem = window.originalSetItem; });
-    await page.keyboard.press('Escape');
     const oversized = {
       projects: Array.from({ length: 20 }, (_, i) => ({
         ...legacy.projects[0],
@@ -547,9 +429,8 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     await backupInput(page, oversized);
     await page.waitForFunction(() => !document.getElementById('importFile').value);
     assert.match(dialogs.at(-1), /전체 첨부 이미지 용량/);
-    assert.equal(gas.post(oversized).status, 'error');
     assert.equal(posts.length, postCount);
-    checks.push('전체 첨부 용량 및 브라우저 저장 실패 시 기존 데이터·폼 유지');
+    checks.push('전체 첨부 용량 초과 시 백업 복원 중단');
 
     await openView(page, '데이터 관리');
     const backupPromise = page.waitForEvent('download');
@@ -565,7 +446,7 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     assert.equal(await page.locator('#summaryBody tr').count(), 7);
     await backupInput(page, exported);
     await page.waitForFunction(() => data.projects.length === 4 && !isSyncing);
-    assert.equal(gas.get().data.projects.at(-1).images.length, 2);
+    assert.equal(remote.projects.at(-1).images.length, 2);
     await openView(page, '간트차트');
     const pdfPromise = page.waitForEvent('download');
     await page.locator('#downloadPdfBtn').click();
@@ -575,20 +456,9 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     await edit(page, 'release');
     await page.locator('#deleteBtn').click();
     await idle(page);
-    assert.ok(gas.get().data.projects.every(item => item.id !== 'release'));
-    assert.ok(gas.get().data.tasks.every(item => item.projectId !== 'release'));
-    await page.evaluate(() => {
-      Object.defineProperty(navigator, 'clipboard', {
-        configurable: true,
-        value: { writeText: async () => { throw Error('클립보드 테스트'); } },
-      });
-    });
-    await page.locator('#cloudBadge').click();
-    await page.getByRole('button', { name: /배포용 스크립트 코드 복사/ }).click();
-    await page.locator('#gasCodeText').waitFor({ state: 'visible' });
-    assert.equal(await page.locator('#gasCodeText').inputValue(), source);
-    await page.keyboard.press('Escape');
-    checks.push('프로젝트 삭제 시 하위 업무 함께 삭제 및 배포 코드 수동 복사');
+    assert.ok(remote.projects.every(item => item.id !== 'release'));
+    assert.ok(remote.tasks.every(item => item.projectId !== 'release'));
+    checks.push('프로젝트 삭제 시 하위 업무 함께 삭제');
 
     await backupInput(page, legacy);
     await page.waitForFunction(() => data.projects.length === 3 && !isSyncing);
@@ -613,42 +483,18 @@ async function imageFixture(page, name, variant, type = 'image/png') {
     checks.push('모바일 폼 첨부 및 진행 요약 카드');
 
     abortRequests = true;
-    await page.reload();
-    await idle(page);
+    await page.evaluate(() => manualSync());
     assert.equal(await page.locator('#summaryBody tr').count(), 7);
-    const postCountOffline = posts.length;
-    await page.evaluate(() => {
-      window.offlineFileWrites = [];
-      window.showSaveFilePicker = async () => ({
-        name: 'dashboard.json',
-        createWritable: async () => ({
-          write: async value => window.offlineFileWrites.push(JSON.parse(value)),
-          close: async () => {},
-        }),
-      });
-    });
-    await page.locator('#cloudBadge').click();
-    await page.locator('#tabFileBtn').click();
-    await page.getByRole('button', { name: /구글 드라이브 폴더의 파일 선택/ }).click();
-    await page.locator('#driveModal').waitFor({ state: 'hidden' });
-    await edit(page, 'pilot');
-    await attach(page, [first]);
-    await save(page);
-    await page.waitForFunction(() => window.offlineFileWrites.length === 2);
-    assert.equal(await page.evaluate(() => window.offlineFileWrites.at(-1).projects[0].images.length), 1);
-    assert.equal(posts.length, postCountOffline);
-    await page.reload();
-    await idle(page);
-    assert.equal((await stored(page)).projects[0].images.length, 1);
-    assert.match(await page.locator('#cloudStatusText').innerText(), /로컬 드라이브 파일 연결 필요/);
-    checks.push('오프라인 브라우저 저장 및 연결된 JSON 파일에 첨부 이미지 기록');
+    assert.match(await page.locator('#cloudStatusText').innerText(), /일정 조회 실패/);
+    assert.equal(await page.evaluate(() => localStorage.getItem(KEY)), null);
+    abortRequests = false;
     assert.equal(await changeTag(page, 'pilot').innerText(), '최근 수정');
     await page.clock.setFixedTime(new Date(fixedDate.getTime() + 24 * 60 * 60 * 1000));
     await page.getByRole('button', { name: '오늘', exact: true }).click();
     assert.equal(await page.locator('.recent-change-tag').count(), 0);
     checks.push('간트차트 신규·수정 표시, 변경 없는 저장, 새로고침, 접힌 하위 변경 및 24시간 만료');
     assert.deepEqual(failures, []);
-    checks.push('오프라인 재열기 및 브라우저 JavaScript 오류 없음');
+    checks.push('조회 실패에도 현재 화면 유지 및 브라우저 JavaScript 오류 없음');
     console.log(checks.map(check => 'PASS ' + check).join('\n'));
   } finally {
     await browser.close();
