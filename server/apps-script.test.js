@@ -9,6 +9,10 @@ import { configuration } from './index.js';
 const deployment = 'https://script.google.com/macros/s/test-web-app/exec';
 const secret = 'fixture-shared-key-for-tests-only-not-production';
 
+test('the Apps Script bundle avoids unsupported numeric separators', () => {
+    assert.doesNotMatch(buildAppsScript(), /\b\d[\d_]*_\d/);
+});
+
 function appsScriptFixture() {
     const tables = [
         [Array(9).fill('기존 헤더'), ['p1', '기존 일정', '담당자', '2026-12-01', '2026-12-16', '진행', '#4777ed', '기존 메모', '']],

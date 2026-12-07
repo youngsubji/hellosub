@@ -126,7 +126,7 @@ export function prepareRows(snapshot, tables) {
             const images = item.images ?? saved?.images ?? [];
             if (!Array.isArray(images) || images.length > 3 || !images.every(validImage)) throw Error('첨부 이미지 형식을 확인하세요.');
             imageChars += images.reduce((total, image) => total + image.dataUrl.length + image.name.length, 0);
-            if (imageChars > 2_000_000) throw Error('전체 첨부 이미지 용량을 초과했습니다.');
+            if (imageChars > 2000000) throw Error('전체 첨부 이미지 용량을 초과했습니다.');
             const imageCells = images.map(({ name, dataUrl }) => JSON.stringify({ name, dataUrl }));
             while (imageCells.length < 3) imageCells.push('');
             const common = [item.name, item.owner, item.start, item.end, asText(item.status)];
